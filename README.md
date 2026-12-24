@@ -12,7 +12,7 @@
 4. 환자마다 준비물과 사이즈를 고르고 **다음 환자**로 넘어갑니다.
 5. 화면 아래 **N명 문구 확인하고 복사**를 누릅니다. 마지막 확인 창에서 이름을 익명화할지 고르고 복사해 메신저에 한 번만 붙여넣습니다.
 
-기본 준비물 목록은 예시입니다. **준비물 목록 편집**에서 실제 사용하는 항목으로 바꾸세요. 분류는 Induction agents, Analgesia, NMBA, Intubation, E tube, Lines, Monitor, Drugs, Fluids, Blocks, Others 열한 가지이며 분류 이름도 바꿀 수 있습니다.
+기본 준비물 목록은 예시입니다. **준비물 목록 편집**에서 실제 사용하는 항목으로 바꾸세요. 분류는 Induction agents, Analgesia, NMBA, Intubation, E tube, Lines, Monitor, Drugs, Fluids, Transfusion, Blocks, Others 열두 가지이며 분류 이름도 바꿀 수 있습니다.
 
 ### 즐겨찾기 세트
 
