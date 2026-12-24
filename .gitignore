@@ -4,6 +4,7 @@
 !.gitignore
 !README.md
 !index.html
+!catalog.js
 !ocr/
 !ocr/engine.js
 !ocr/schedule.js
