@@ -35,6 +35,7 @@ section{background:var(--panel);border:1px solid var(--line);border-radius:10px;
 body{padding-bottom:84px}
 #bar{position:fixed;z-index:4;left:0;right:0;bottom:0;display:flex;gap:8px;align-items:center;justify-content:center;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--panel);border-top:2px solid var(--main)}
 #bar .primary{flex:0 1 360px;min-height:50px;font-size:17px}
+.opname{font-weight:600;color:var(--ink)!important;font-size:15px;margin:2px 0}
 .filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
 .filters .wide{grid-column:1/-1}
 #allText{white-space:pre-wrap;max-height:55vh;overflow:auto;user-select:text}
@@ -56,7 +57,8 @@ dialog textarea{height:300px;margin:8px 0}
 #toast:empty{display:none}
 .back{display:none;margin-bottom:12px}
 #work{scroll-margin-top:12px}#listTop{scroll-margin-top:130px}
-#ocrDlg>#ocrRows{flex:0 1 auto;min-height:0;overflow:auto;margin:8px 0}
+#ocrDlg>#ocrBody{flex:0 1 auto;min-height:0;overflow:auto}
+#ocrRows{margin:8px 0}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr);padding:10px}.back{display:inline-block}.rd .c-op{grid-column:2/-1}.rd input:not([type=checkbox]){padding:8px 6px}}
 </style>
 </head>
@@ -64,6 +66,7 @@ dialog textarea{height:300px;margin:8px 0}
 <header>
   <h1>수술 준비 문구</h1>
   <div class="row">
+    <button id="resetBtn">초기화</button>
     <button id="editBtn">준비물 목록 편집</button>
   </div>
 </header>
@@ -94,13 +97,19 @@ dialog textarea{height:300px;margin:8px 0}
     </div>
     <p class="note" id="fNote"></p>
     <div id="list"></div>
-    <div class="row"><button id="clearBtn">목록 비우기</button></div>
+    <div class="row"></div>
     <p class="note">환자 목록은 저장되지 않으며, 창을 닫으면 사라집니다.</p>
   </section>
   <section id="work"></section>
 </main>
 <div id="bar"><button id="allBtn" class="primary"></button></div>
 <p id="toast" role="status"></p>
+
+<dialog id="resetDlg">
+  <h2>초기화</h2>
+  <p class="note">지운 내용은 되돌릴 수 없습니다. 준비물 목록 편집에서 바꾼 항목은 그대로 남습니다.</p>
+  <div class="row"><button id="resetPicks">준비물 선택만 지우기</button><button id="resetAll" class="primary">환자와 문구 모두 지우기</button><button id="resetClose">취소</button></div>
+</dialog>
 
 <dialog id="viewDlg">
   <h2>마지막 확인</h2>
@@ -120,14 +129,19 @@ dialog textarea{height:300px;margin:8px 0}
 
 <dialog id="ocrDlg">
   <h2>사진에서 불러오기</h2>
+  <div id="ocrBody">
   <p class="note" id="ocrMsg" role="status"></p>
+  <p class="warn" id="oOpMsg" style="margin:6px 0"></p>
   <div class="filters" id="oFilters" hidden>
     <select id="oAnes" aria-label="마취의로 거르기"></select>
     <select id="oSurg" aria-label="집도의로 거르기"></select>
   </div>
+  <label id="oOpBox" class="note" hidden>수술명으로 쓸 열 <select id="oOp"></select></label>
   <p class="note" id="oNote" style="margin:0"></p>
   <div id="ocrRows"></div>
+  </div>
   <p class="warn" id="ocrErr" role="alert" style="margin:4px 0 8px"></p>
+  <label id="keepBox" class="note" style="display:flex;gap:8px;align-items:center;margin:0 0 8px" hidden><input type="checkbox" id="keep" style="flex:none;width:22px;min-height:22px"><span>기존 목록에 이어서 추가 (체크하지 않으면 기존 환자와 문구를 지웁니다)</span></label>
   <div class="row"><button id="ocrOk" class="primary">확인한 환자 추가</button><button id="ocrSkip" hidden></button><button id="ocrCancel">취소</button></div>
 </dialog>
 
@@ -200,7 +214,7 @@ const missing=p=>chosen(p).filter(i=>i.sizes.length&&!i.sizes.includes(p.picks.g
 const parts=p=>[...chosen(p).map(i=>i.sizes.length?`${i.name} ${p.picks.get(i.name)||"?"}`:i.name),...(p.extra.trim()?[p.extra.trim()]:[])];
 const message=p=>[roomLabel(p.room),showName(p.name),p.order,parts(p).join(", ")+" 준비해주세요"].filter(Boolean).join("/");
 
-function addPatient(room,name,order,{anes="",surg="",op=""}={}){const p={id:++seq,room,name,order,anes,surg,op,picks:new Map(),extra:"",copied:""};patients.push(p);return p}
+function addPatient(room,name,order,{anes="",surg="",op="",dept=""}={}){const p={id:++seq,room,name,order,anes,surg,op,dept,picks:new Map(),extra:"",copied:""};patients.push(p);return p}
 async function copy(text){
   try{await navigator.clipboard.writeText(text);return true}catch{}
   const t=el("textarea",{value:text});document.body.append(t);t.select();
@@ -233,9 +247,10 @@ function filterNote(rows,anes,surg,shown){
 }
 const byRoom=(a,b)=>a.room.localeCompare(b.room,"ko",{numeric:true})||a.id-b.id;
 const sorted=()=>patients.slice().sort(byRoom);
-const visible=()=>{const q=$("fText").value.trim().toLowerCase();return sorted().filter(p=>passes(p.anes,$("fAnes").value)&&passes(p.surg,$("fSurg").value)&&(!q||`${p.op} ${p.name}`.toLowerCase().includes(q)))};
+const visible=()=>{const q=$("fText").value.trim().toLowerCase();return sorted().filter(p=>passes(p.anes,$("fAnes").value)&&passes(p.surg,$("fSurg").value)&&(!q||`${p.op} ${p.dept} ${p.name}`.toLowerCase().includes(q)))};
 const ready=()=>sorted().filter(p=>parts(p).length);
 const allText=()=>ready().map(message).join("\n");
+const opLabel=p=>p.op||(p.dept?`${p.dept} (수술명 없음)`:"수술명 없음");
 function select(p){$("toast").textContent="";current=p;render();if(narrow())$("work").scrollIntoView()}
 function renderList(){
   const box=$("list");box.replaceChildren();
@@ -249,12 +264,12 @@ function renderList(){
     const n=parts(p).length,info=[p.anes&&`마취 ${p.anes}`,p.surg&&`집도 ${p.surg}`].filter(Boolean).join(" · ");
     const st=!n?"준비물 없음":missing(p).length?"사이즈 선택 필요":p.copied===message(p)?"복사함":`✓ ${n}개 선택`;
     box.append(el("div",{className:"pt"},
-      el("button",{className:"go","aria-pressed":p===current,onclick(){select(p)}},`${p.order} · ${p.name}`,...(info?[el("small",{textContent:info})]:[]),...(p.op?[el("small",{textContent:p.op})]:[]),el("small",{textContent:st})),
+      el("button",{className:"go","aria-pressed":p===current,onclick(){select(p)}},`${p.order} · ${p.name}`,el("small",{className:"opname",textContent:opLabel(p)}),...(info?[el("small",{textContent:info})]:[]),el("small",{textContent:st})),
       el("button",{textContent:"삭제","aria-label":`${p.order} ${p.name} 삭제`,onclick(){if(parts(p).length&&!confirm("선택한 준비물도 함께 삭제됩니다. 삭제할까요?"))return;patients=patients.filter(x=>x!==p);if(current===p)current=patients[0]||null;render()}})));
   }
   const n=ready().length;
   $("allBtn").textContent=n?`${n}명 문구 확인하고 복사`:"준비물을 먼저 골라 주세요";
-  $("allBtn").disabled=!n;$("clearBtn").disabled=!patients.length;
+  $("allBtn").disabled=!n;$("resetBtn").disabled=!patients.length;
 }
 function renderOut(){
   const o=$("out");if(!o||!current)return;
@@ -262,7 +277,7 @@ function renderOut(){
   o.replaceChildren(
     el("div",{className:"msg",id:"msg",textContent:n?message(current):"준비물을 선택하면 문구가 여기에 나타납니다."}),
     ...(miss.length?[el("p",{className:"note warn",textContent:`사이즈를 선택해 주세요: ${miss.join(", ")}`})]:[]),
-    el("div",{className:"row"},nextButton(),el("button",{id:"copyBtn",textContent:"이 환자만 복사",disabled:!n||miss.length>0,onclick(){copyFor([current])}})));
+    el("div",{className:"row"},nextButton(),el("button",{id:"unpickBtn",textContent:"이 환자 준비물 지우기",disabled:!n,onclick(){clearPicks(current);render();$("toast").textContent="이 환자의 준비물을 지웠습니다."}}),el("button",{id:"copyBtn",textContent:"이 환자만 복사",disabled:!n||miss.length>0,onclick(){copyFor([current])}})));
 }
 function nextButton(){
   const v=visible(),nx=v[v.indexOf(current)+1];
@@ -274,7 +289,9 @@ function renderWork(){
   if(!current){w.append(el("h2",{textContent:"환자를 추가해 주세요"}),el("p",{className:"note",textContent:"수술방, 순서, 환자를 입력하면 준비물을 고를 수 있습니다."}));return}
   const p=current;
   w.append(el("button",{className:"back",textContent:"← 수술 목록",onclick(){$("listTop").scrollIntoView()}}),el("h2",{textContent:`${roomLabel(p.room)} · ${p.order} · ${p.name}`}));
-  const info=[p.anes&&`마취의 ${p.anes}`,p.surg&&`집도의 ${p.surg}`,p.op].filter(Boolean).join(" · ");
+  const info=[p.anes&&`마취의 ${p.anes}`,p.surg&&`집도의 ${p.surg}`,p.op&&p.dept].filter(Boolean).join(" · ");
+  w.append(el("label",{className:"note",htmlFor:"opEdit",textContent:"수술명"+(p.op?"":p.dept?` (${p.dept})`:"")}),
+    el("input",{id:"opEdit",value:p.op,placeholder:"수술명을 못 읽었습니다. 직접 적을 수 있습니다",oninput(e){p.op=e.target.value.trim();renderList()}}));
   if(info)w.append(el("p",{className:"note",textContent:info}));
   catalog.forEach((g,gi)=>{
     const row=el("div",{className:"row"}),sizes=[];
@@ -309,7 +326,12 @@ $("allBtn").onclick=()=>{
 $("viewCopy").onclick=()=>{$("viewDlg").close();copyFor(ready())};
 $("viewClose").onclick=()=>$("viewDlg").close();
 $("fAnes").onchange=$("fSurg").onchange=$("fText").oninput=()=>{const v=visible();if(v.length&&!v.includes(current))current=v[0];render()};
-$("clearBtn").onclick=()=>{if(confirm("환자 목록을 모두 지울까요?")){patients=[];current=null;$("fAnes").value=$("fSurg").value=$("fText").value="";render()}};
+function clearPicks(p){p.picks.clear();p.extra="";p.copied=""}
+function clearAll(){patients=[];current=null;for(const k of["fAnes","fSurg","fText","room","order","name","anes","surg","op"])$(k).value="";$("allText").textContent=$("addErr").textContent=""}
+$("resetBtn").onclick=()=>$("resetDlg").showModal();
+$("resetClose").onclick=()=>$("resetDlg").close();
+$("resetPicks").onclick=()=>{patients.forEach(clearPicks);$("allText").textContent="";$("resetDlg").close();render();$("toast").textContent="모든 환자의 준비물 선택을 지웠습니다."};
+$("resetAll").onclick=()=>{clearAll();$("resetDlg").close();render();$("toast").textContent="환자와 문구를 모두 지웠습니다."};
 $("nameMode").value=mode;
 $("nameMode").onchange=e=>{mode=e.target.value;store.set("nameMode",mode);render();showAll()};
 
@@ -342,9 +364,17 @@ function filterOcr(){
   fillSelect($("oAnes"),"마취의",info.map(r=>r.anes));fillSelect($("oSurg"),"집도의",info.map(r=>r.surg));
   ocrRows.forEach((r,i)=>r.box.hidden=!(passes(info[i].anes,$("oAnes").value)&&passes(info[i].surg,$("oSurg").value)));
   $("oNote").textContent=filterNote(info,$("oAnes").value,$("oSurg").value,ocrRows.filter(r=>!r.box.hidden).length)||"담당 마취의나 집도의를 고르면 그 환자만 확인하고 추가할 수 있습니다.";
-  if($("ocrErr").textContent)showBlanks();
+  if(document.querySelector("#ocrRows .bad"))showBlanks();
 }
 $("oAnes").onchange=$("oSurg").onchange=filterOcr;
+function setupOp(image){
+  const labels=[...new Set(ocrRows.flatMap(r=>Object.keys(r.other)))],sel=$("oOp");
+  const none=!ocrRows.some(r=>r.auto.value);
+  sel.replaceChildren(el("option",{value:"",textContent:none?"자동 (찾지 못함)":"자동"}),...labels.map(l=>{const ex=ocrRows.map(r=>r.other[l]?.value).find(Boolean)||"";return el("option",{value:l,textContent:`${l}: ${ex.slice(0,18)}`})}));
+  $("oOpBox").hidden=!labels.length;
+  sel.onchange=()=>{for(const r of ocrRows){const f=sel.value?r.other[sel.value]:r.auto,i=r.inp.op;i.value=f?.value||"";i.className=f?.value&&f.low<.85?"chk":"";i.parentElement.firstChild.replaceWith(crop(image,f?.boxes||[]))}};
+  $("oOpMsg").textContent=!none?"":"수술명을 찾지 못했습니다. "+(labels.length?"위의 ‘수술명으로 쓸 열’에서 골라 보거나, ":"")+"수술명 열이 보이게 다시 찍거나 직접 적어 주세요. 수술명 없이도 추가할 수 있습니다.";
+}
 function crop(img,bs){
   const c=el("canvas",{"aria-hidden":"true"});if(!bs.length){c.width=c.height=1;return c}
   const b=bs.length===1?bs[0]:{a:bs[0].a,x:(Math.min(...bs.map(b=>b.x-b.w/2))+Math.max(...bs.map(b=>b.x+b.w/2)))/2,y:bs.reduce((s,b)=>s+b.y,0)/bs.length,w:Math.max(...bs.map(b=>b.x+b.w/2))-Math.min(...bs.map(b=>b.x-b.w/2)),h:Math.max(...bs.map(b=>b.h))};
@@ -352,9 +382,9 @@ function crop(img,bs){
   const g=c.getContext("2d");g.translate(c.width/2,30);g.scale(k,k);g.rotate(-b.a);g.translate(-b.x,-b.y);g.drawImage(img,0,0);return c;
 }
 async function openPhoto(file){
-  if(!file||$("dlg").open)return;
+  if(!file||["dlg","viewDlg","resetDlg"].some(d=>$(d).open))return;
   if(ocrBusy){$("toast").textContent="앞 사진을 아직 읽는 중입니다. 잠시 뒤 다시 시도해 주세요.";return}
-  const run=++ocrRun;ocrBusy=true;ocrRows=[];$("ocrRows").replaceChildren();$("ocrErr").textContent="";$("ocrOk").disabled=true;$("ocrSkip").hidden=true;$("oFilters").hidden=true;$("oNote").textContent="";
+  const run=++ocrRun;ocrBusy=true;ocrRows=[];$("ocrRows").replaceChildren();$("ocrErr").textContent="";$("ocrOk").disabled=true;$("ocrSkip").hidden=true;$("oFilters").hidden=$("oOpBox").hidden=$("keepBox").hidden=true;$("keep").checked=false;$("oNote").textContent=$("oOpMsg").textContent="";$("ocrBody").scrollTop=0;
   if(!$("ocrDlg").open)$("ocrDlg").showModal();
   try{
     if(!self.LocalOCR||!self.Schedule)throw Error("OCR 파일을 찾을 수 없습니다. index.html과 ocr 폴더가 함께 있는지 확인해 주세요.");
@@ -369,9 +399,9 @@ async function openPhoto(file){
         inp[k]=el("input",{value:f[k].value,placeholder:label,"aria-label":`${i+1}번째 줄 ${label}`,className:(NEED.includes(k)&&!f[k].value)||(f[k].value&&f[k].low<.85)?"chk":""});
         cells.push(el("div",{className:"c-"+k},crop(image,f[k].boxes),inp[k]));
       }
-      const box=el("div",{className:"rd"},on,...cells);$("ocrRows").append(box);return{on,inp,box};
+      const box=el("div",{className:"rd"},on,...cells);if(f.dept)box.append(el("small",{className:"c-op note",textContent:`진료과 ${f.dept}`}));$("ocrRows").append(box);return{on,inp,box,dept:f.dept,other:f.other,auto:f.op};
     });
-    $("oAnes").value=$("oSurg").value="";$("oFilters").hidden=false;filterOcr();
+    $("oAnes").value=$("oSurg").value="";$("oFilters").hidden=false;$("keepBox").hidden=!patients.length;setupOp(image);filterOcr();
     $("ocrOk").disabled=false;
   }catch(e){
     if(run!==ocrRun)return;
@@ -391,17 +421,18 @@ function showBlanks(){
   return bad;
 }
 function addRows(rows){
+  const old=patients.length,fresh=old&&!$("keep").checked;if(fresh)clearAll();
   let added=0,first=null;
   for(const row of rows){
     const[r,n,o]=["room","name","order"].map(k=>val(row,k));
     if(patients.some(p=>p.room===r&&p.name===n&&p.order===o))continue;
-    const p=addPatient(r,n,o,{anes:val(row,"anes"),surg:val(row,"surg"),op:val(row,"op")});first??=p;added++;
+    const p=addPatient(r,n,o,{anes:val(row,"anes"),surg:val(row,"surg"),op:val(row,"op"),dept:row.dept});first??=p;added++;
   }
   const hid=ocrRows.filter(r=>r.box.hidden).length,left=ocrRows.length-rows.length-hid;
   $("fAnes").value=$("fSurg").value=$("fText").value="";
   if(first)current=first;
   $("ocrDlg").close();render();$("listTop").scrollIntoView();
-  $("toast").textContent=`${added}명을 추가했습니다.`+(rows.length>added?` 이미 있는 ${rows.length-added}줄은 건너뛰었습니다.`:"")+(hid?` 담당이 아닌 ${hid}줄은 넣지 않았습니다.`:"")+(left?` ${left}줄은 뺐으니 직접 추가해 주세요.`:"")+" 환자를 눌러 준비물을 고르세요.";
+  $("toast").textContent=(fresh?`이전 ${old}명과 문구를 지우고 `:"")+`${added}명을 추가했습니다.`+(rows.length>added?` 이미 있는 ${rows.length-added}줄은 건너뛰었습니다.`:"")+(hid?` 담당이 아닌 ${hid}줄은 넣지 않았습니다.`:"")+(left?` ${left}줄은 뺐으니 직접 추가해 주세요.`:"")+" 환자를 눌러 준비물을 고르세요.";
 }
 $("ocrOk").onclick=()=>{
   const rows=picked();
@@ -411,9 +442,10 @@ $("ocrOk").onclick=()=>{
   addRows(rows);
 };
 $("ocrSkip").onclick=()=>addRows(picked().filter(r=>!blanks(r).length));
-$("ocrRows").oninput=()=>{if($("ocrErr").textContent)showBlanks()};
+$("ocrRows").oninput=()=>{if(document.querySelector("#ocrRows .bad"))showBlanks()};
 $("ocrCancel").onclick=()=>$("ocrDlg").close();
-$("ocrDlg").onclose=()=>{ocrRun++;ocrRows=[];$("ocrRows").replaceChildren()};
+// 닫힘 알림은 늦게 올 수 있어, 그 사이 새 사진을 열었다면 건드리지 않습니다.
+$("ocrDlg").onclose=()=>{if($("ocrDlg").open)return;ocrRun++;ocrRows=[];$("ocrRows").replaceChildren()};
 addEventListener("beforeunload",e=>{if(patients.length)e.preventDefault()});
 render();
 </script>
