@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<!-- 외부 통신 차단: 이 페이지는 어떤 서버에도 연결할 수 없습니다 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<!-- 외부 통신 차단: 같은 폴더의 ocr 스크립트만 불러올 수 있고, 다른 서버에는 연결할 수 없습니다 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' file: 'unsafe-inline' 'wasm-unsafe-eval'; form-action 'none'; base-uri 'none'">
 <title>수술 준비 문구</title>
 <style>
 :root{--bg:#eef2f1;--panel:#fff;--ink:#16302d;--sub:#566b68;--line:#cbd6d3;--main:#0b6b60;--soft:#dcefeb;--warn:#9a3b00}
@@ -37,6 +37,12 @@ section{background:var(--panel);border:1px solid var(--line);border-radius:10px;
 dialog{width:min(600px,94vw);border:1px solid var(--line);border-radius:12px;padding:20px;color:var(--ink)}
 dialog::backdrop{background:#0b1f1c88}
 dialog textarea{height:300px;margin:8px 0}
+#ocrDlg{width:min(860px,96vw)}
+.rd{display:grid;grid-template-columns:28px 1fr 1fr 1.4fr;gap:8px;align-items:end;padding:10px 0;border-top:1px solid var(--line)}
+.rd input[type=checkbox]{width:22px;min-height:22px;margin-bottom:10px}
+.rd canvas{display:block;max-width:100%;height:30px;object-fit:contain;object-position:left;margin-bottom:4px;border-radius:4px}
+.rd .chk{border:2px solid var(--warn);background:#fff6ee}
+#ocrRows{max-height:55vh;overflow:auto;margin:8px 0}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr);padding:10px}}
 </style>
 </head>
@@ -57,8 +63,11 @@ dialog textarea{height:300px;margin:8px 0}
       <input id="order" aria-label="수술 순서" placeholder="순서 (예: TF1)">
       <input id="name" class="wide" aria-label="환자" placeholder="환자 (예: A)">
       <button id="addBtn" class="primary">추가</button>
+      <button id="photoBtn" class="wide">사진에서 불러오기</button>
       <button id="bulkBtn">여러 명 붙여넣기</button>
     </div>
+    <input id="photo" type="file" accept="image/*" hidden>
+    <p class="note">화면을 캡처했다면 Ctrl+V로 바로 붙여넣을 수 있습니다. 사진은 이 기기 안에서만 읽습니다.</p>
     <p class="note warn" id="addErr" role="alert"></p>
     <div id="list"></div>
     <div class="row"><button id="allBtn">전체 문구 복사</button><button id="clearBtn">목록 비우기</button></div>
@@ -75,6 +84,16 @@ dialog textarea{height:300px;margin:8px 0}
   <div class="row"><button id="dOk" class="primary">적용</button><button id="dCancel">취소</button></div>
 </dialog>
 
+<dialog id="ocrDlg">
+  <h2>사진에서 불러오기</h2>
+  <p class="note" id="ocrMsg" role="status"></p>
+  <div id="ocrRows"></div>
+  <p class="warn" id="ocrErr" role="alert"></p>
+  <div class="row"><button id="ocrOk" class="primary">확인한 환자 추가</button><button id="ocrCancel">취소</button></div>
+</dialog>
+
+<script src="ocr/engine.js"></script>
+<script src="ocr/schedule.js"></script>
 <script>
 "use strict";
 const DEFAULT_CATALOG=`[약물]
@@ -227,6 +246,54 @@ $("editBtn").onclick=()=>openDlg("준비물 목록 편집","[분류] 아래에 �
   catalog=next;patients.forEach(p=>{for(const k of p.picks.keys())if(!names.has(k))p.picks.delete(k)});
   $("toast").textContent=store.set("catalog",t)?"준비물 목록을 저장했습니다.":"이 브라우저에서는 저장할 수 없어 창을 닫으면 기본 목록으로 돌아갑니다.";
 });
+// 사진 → OCR → 사람이 확인 → 목록에 추가
+let ocrRun=0,ocrBusy=false,ocrRows=[];
+function crop(img,bs){
+  const c=el("canvas",{"aria-hidden":"true"});if(!bs.length){c.width=c.height=1;return c}
+  const b=bs.length===1?bs[0]:{a:bs[0].a,x:(Math.min(...bs.map(b=>b.x-b.w/2))+Math.max(...bs.map(b=>b.x+b.w/2)))/2,y:bs.reduce((s,b)=>s+b.y,0)/bs.length,w:Math.max(...bs.map(b=>b.x+b.w/2))-Math.min(...bs.map(b=>b.x-b.w/2)),h:Math.max(...bs.map(b=>b.h))};
+  const k=60/b.h;c.height=60;c.width=Math.max(1,Math.round(b.w*k));
+  const g=c.getContext("2d");g.translate(c.width/2,30);g.scale(k,k);g.rotate(-b.a);g.translate(-b.x,-b.y);g.drawImage(img,0,0);return c;
+}
+async function openPhoto(file){
+  if(!file||$("dlg").open)return;
+  if(ocrBusy){$("toast").textContent="앞 사진을 아직 읽는 중입니다. 잠시 뒤 다시 시도해 주세요.";return}
+  const run=++ocrRun;ocrBusy=true;ocrRows=[];$("ocrRows").replaceChildren();$("ocrErr").textContent="";$("ocrOk").disabled=true;
+  if(!$("ocrDlg").open)$("ocrDlg").showModal();
+  try{
+    if(!self.LocalOCR||!self.Schedule)throw Error("OCR 파일을 찾을 수 없습니다. index.html과 ocr 폴더가 함께 있는지 확인해 주세요.");
+    const{image,boxes}=await LocalOCR.read(file,m=>{if(run===ocrRun)$("ocrMsg").textContent=m});
+    if(run!==ocrRun)return;
+    const found=Schedule.parse(boxes,image.width,image.height);
+    if(!found.length){$("ocrMsg").textContent="수술 목록을 찾지 못했습니다. 수술실·시간·등록번호·환자명이 모두 보이도록 정면에서 다시 찍어 주세요.";return}
+    $("ocrMsg").textContent=`${found.length}줄을 찾았습니다. 빠진 줄이 없는지, 사진 조각과 글자가 같은지 모두 확인해 주세요. 표시가 없는 칸도 틀릴 수 있습니다. 주황색 칸은 특히 불확실합니다.`;
+    ocrRows=found.map((f,i)=>{
+      const on=el("input",{type:"checkbox",checked:true,"aria-label":`${i+1}번째 줄 추가`}),inp={},cells=[];
+      for(const[k,label]of[["room","수술방"],["order","순서"],["name","환자"]]){
+        inp[k]=el("input",{value:f[k].value,placeholder:label,"aria-label":`${i+1}번째 줄 ${label}`,className:!f[k].value||f[k].low<.85?"chk":""});
+        cells.push(el("div",{},crop(image,f[k].boxes),inp[k]));
+      }
+      $("ocrRows").append(el("div",{className:"rd"},on,...cells));return{on,inp};
+    });
+    $("ocrOk").disabled=false;
+  }catch(e){
+    if(run!==ocrRun)return;
+    $("ocrMsg").textContent="";$("ocrErr").textContent=/OCR 파일/.test(e.message)?e.message:"사진을 읽지 못했습니다. JPG나 PNG 파일인지 확인하고, 최신 Chrome·Edge·Safari에서 다시 시도해 주세요.";
+  }finally{ocrBusy=false}
+}
+$("photoBtn").onclick=()=>$("photo").click();
+$("photo").onchange=e=>{const f=e.target.files[0];e.target.value="";openPhoto(f)};
+addEventListener("paste",e=>{const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith("image/"));if(f){e.preventDefault();openPhoto(f)}});
+$("ocrOk").onclick=()=>{
+  const rows=ocrRows.filter(r=>r.on.checked).map(r=>["room","name","order"].map(k=>r.inp[k].value.trim()));
+  if(!rows.length){$("ocrErr").textContent="추가할 줄을 선택해 주세요.";return}
+  if(rows.some(r=>r.some(v=>!v))){$("ocrErr").textContent="빈칸을 채우거나, 필요 없는 줄은 선택을 해제해 주세요.";return}
+  let added=0;
+  for(const[r,n,o]of rows){if(patients.some(p=>p.room===r&&p.name===n&&p.order===o))continue;const p=addPatient(r,n,o);current=current||p;added++}
+  $("ocrDlg").close();render();
+  $("toast").textContent=`${added}명을 추가했습니다.`+(rows.length>added?` 같은 방·순서·환자 ${rows.length-added}줄은 중복이라 건너뛰었습니다.`:"");
+};
+$("ocrCancel").onclick=()=>$("ocrDlg").close();
+$("ocrDlg").onclose=()=>{ocrRun++;ocrRows=[];$("ocrRows").replaceChildren()};
 addEventListener("beforeunload",e=>{if(patients.length)e.preventDefault()});
 render();
 </script>

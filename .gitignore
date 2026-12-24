@@ -4,3 +4,14 @@
 !.gitignore
 !README.md
 !index.html
+!ocr/
+!ocr/engine.js
+!ocr/schedule.js
+!ocr/ort.js
+!ocr/wasm.js
+!ocr/det.js
+!ocr/rec.js
+!ocr/dict.js
+!ocr/LICENSES.txt
+!tools/
+!tools/build-ocr-assets.mjs
