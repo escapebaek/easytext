@@ -43,7 +43,7 @@ function parseRow(row){
   return{zone,room,order,name};
 }
 // 머리글 줄에서 각 열의 위치를 찾습니다. 모르는 머리글도 열로 기억해 옆 칸과 섞이지 않게 합니다.
-const LABELS=[["room",/수술실/],["order",/시간/],["surg",/집도의/],["an",/마취종류/],["anes",/마취의/],["id",/등록번호/],["name",/환자명/],["sex",/성별/],["age",/나이/],["op",/수술(처치|예정)?명|(예정|시행)수술|수술처치|수술내용|처치명|^op(eration)?\.?(name|명)?$/i],["diag",/진단명?|상병명?/],["dept",/진료과/],["ward",/병동/],["loc",/환자위치/],["date",/수술일자/],["kind",/^구분$/]];
+const LABELS=[["room",/수술실/],["order",/시간/],["surg",/집도의/],["an",/마취(종류|방법|방식|구분)/],["anes",/마취의/],["id",/등록번호/],["name",/환자명/],["sex",/성별/],["age",/나이/],["op",/수술(처치|예정)?명|(예정|시행)수술|수술처치|수술내용|처치명|^op(eration)?\.?(name|명)?$/i],["diag",/진단명?|상병명?/],["dept",/진료과/],["ward",/병동/],["loc",/환자위치/],["date",/수술일자/],["kind",/^구분$/]];
 const NAMES={diag:"진단명",room:"수술실",surg:"집도의",an:"마취종류",anes:"마취의",id:"등록번호",name:"환자명",op:"수술명",dept:"진료과",loc:"환자위치",date:"수술일자"};
 // 머리글을 한 글자 잘못 읽어도(예: 수슬명) 알아봅니다.
 const fuzzy=t=>Object.keys(NAMES).find(k=>NAMES[k].length===t.length&&[...t].filter((c,i)=>c!==NAMES[k][i]).length===1);
@@ -92,15 +92,32 @@ function columnMap(rows,cols,W,H){
   };
 }
 const OPWORD=/ectomy|plasty|scop|tomy|rrhaphy|graft|fixation|resection|repair|biopsy|reconstruct|removal|excision|section|incision|drainage|ligation|implant|transplant|\b(TURB|TURP|RALP|URS|RIRS|PCNL|LAVH|TLH|BSO|D&C|C\/S|ORIF|THA|TKA)|이식|절제|성형|봉합|적출|고정|제거|생검|절개|문합|재건|치환|[가-힣]{2,}술$/i,NOTOP=/수술방|수술실|수술포함|과$|^\d{4}-/;
-const PERSON=/^[가-힣]{2,4}[A-Z]?$/,ANTYPE=/^(전신|척추|경막외|부위|국소|수면|감시|MAC)/i;
+const PERSON=/^[가-힣]{2,4}[A-Z]?$/,ANWORD="전신|척추|신경차단|국소|기타|MAC|경막외|부위|수면|감시",ANTYPE=new RegExp(`^(${ANWORD})`,"i");
+// "전신"과 옆 칸의 이름이 한 덩어리로 읽히면 나눕니다.
+const GLUED=new RegExp(`^([가-힣]{2,4}[A-Z]?)??((?:${ANWORD})(?:마취)?)([가-힣]{2,4}[A-Z]?)?$`,"i");
+function splitGlued(row){
+  return row.flatMap(b=>{
+    const t=clean(b),m=t.match(GLUED);if(!m||(!m[1]&&!m[3]))return[b];
+    let at=0;
+    return[m[1],m[2],m[3]].filter(Boolean).map(p=>{const mid=(at+p.length/2)/t.length-.5,w=b.w*p.length/t.length;at+=p.length;return{...b,text:p,w,x:b.x+Math.cos(b.a)*b.w*mid,y:b.y+Math.sin(b.a)*b.w*mid}});
+  });
+}
+// 화면에 있는 말로 맞춥니다. 네 글자인 "신경차단"은 한 글자 틀려도 알아봅니다.
+function anType(t){
+  const m=t.match(ANTYPE);if(m)return m[1].toUpperCase();
+  return t.length===4&&[...t].filter((c,i)=>c!=="신경차단"[i]).length===1?"신경차단":"";
+}
+const isType=t=>anType(t)!==""&&(t.length===4||new RegExp(`^(${ANWORD})(마취)?$`,"i").test(t));
 function addStaff(rec,row,colOf){
+  row=splitGlued(row);
   const field=bs=>({value:bs.map(b=>b.text).join(" ").trim(),boxes:bs,low:bs.length?Math.min(...bs.map(b=>b.low)):0}),none=()=>field([]);
   const pick=k=>colOf?row.filter(b=>colOf(b).key===k):[];
-  const person=k=>{const f=field(pick(k));f.value=f.value.replace(/\s/g,"");return PERSON.test(f.value)&&!ANTYPE.test(f.value)?f:null};
+  const person=k=>{const f=field(pick(k));f.value=f.value.replace(/\s/g,"");return PERSON.test(f.value)&&!isType(f.value)?f:null};
   // 머리글이 안 보이면 "집도의 · 마취종류 · 마취의" 순서를 이용합니다.
-  const i=row.findIndex(b=>ANTYPE.test(clean(b))),near=j=>i>=0&&row[j]&&PERSON.test(clean(row[j]))?field([row[j]]):null;
+  const ac=pick("an"),i=ac.length?row.indexOf(ac[0]):row.findIndex(b=>isType(clean(b))),near=j=>i>=0&&row[j]&&PERSON.test(clean(row[j]))&&!isType(clean(row[j]))?field([row[j]]):null;
   rec.surg=person("surg")||near(i-1)||none();
   rec.anes=person("anes")||near(i+1)||none();
+  rec.an=field(ac.length?ac:i>=0?[row[i]]:[]);rec.an.value=[...new Set(rec.an.value.split(/[\s+,/]+/).map(anType).filter(Boolean))].join("+");
   rec.op=field(pick("op"));
   // 머리글을 못 찾으면 수술에 흔히 쓰는 말이 든 칸을 수술명으로 봅니다.
   if(!rec.op.value)rec.op=field(row.filter(b=>OPWORD.test(b.text)&&!NOTOP.test(clean(b))&&(!colOf||colOf(b).key==="?")));
