@@ -42,8 +42,70 @@ function parseRow(row){
   if(ri<0&&ii<0)return null;
   return{zone,room,order,name};
 }
+// 머리글 줄에서 각 열의 위치를 찾습니다. 모르는 머리글도 열로 기억해 옆 칸과 섞이지 않게 합니다.
+const LABELS=[["room",/수술실/],["order",/시간/],["surg",/집도의/],["an",/마취종류/],["anes",/마취의/],["id",/등록번호/],["name",/환자명/],["sex",/성별/],["age",/나이/],["op",/수술명|수술처치명?/],["dept",/진료과/],["ward",/병동/],["loc",/환자위치/],["date",/수술일자/]];
+const NAMES={room:"수술실",surg:"집도의",an:"마취종류",anes:"마취의",id:"등록번호",name:"환자명",op:"수술명",dept:"진료과",loc:"환자위치",date:"수술일자"};
+// 머리글을 한 글자 잘못 읽어도(예: 수슬명) 알아봅니다.
+const fuzzy=t=>Object.keys(NAMES).find(k=>NAMES[k].length===t.length&&[...t].filter((c,i)=>c!==NAMES[k][i]).length===1);
+function findHeader(rows){
+  let best=null;
+  for(const row of rows){
+    const cols=[];
+    for(const b of row){
+      const t=clean(b);let hit=false;
+      for(const[key,re]of LABELS){const m=t.match(re);if(m){hit=true;cols.push({key,x:b.x-b.w/2+b.w*(m.index+m[0].length/2)/t.length,y:b.y})}}
+      if(!hit)cols.push({key:fuzzy(t)||"?",x:b.x,y:b.y});
+    }
+    const n=new Set(cols.map(c=>c.key).filter(k=>k!=="?")).size;
+    if(n>=4&&(!best||n>best.n))best={n,cols};
+  }
+  return best&&best.cols;
+}
+function solve(A,b){
+  const n=b.length;
+  for(let i=0;i<n;i++){
+    let k=i;for(let j=i+1;j<n;j++)if(Math.abs(A[j][i])>Math.abs(A[k][i]))k=j;
+    if(Math.abs(A[k][i])<1e-9)return null;
+    [A[i],A[k]]=[A[k],A[i]];[b[i],b[k]]=[b[k],b[i]];
+    for(let j=i+1;j<n;j++){const f=A[j][i]/A[i][i];for(let c=i;c<n;c++)A[j][c]-=f*A[i][c];b[j]-=f*b[i]}
+  }
+  for(let i=n-1;i>=0;i--){for(let c=i+1;c<n;c++)b[i]-=A[i][c]*b[c];b[i]/=A[i][i]}
+  return b;
+}
+// 비스듬한 사진에서도 칸이 어느 열인지 알 수 있도록, 내용이 분명한 칸(방·순서·번호·성별·나이)으로 원근을 맞춥니다.
+function columnMap(rows,cols,W,H){
+  const at=k=>cols.find(c=>c.key===k),nx=x=>(x-W/2)/W,ny=y=>(y-H/2)/W,pts=cols.map(c=>[nx(c.x),ny(c.y),nx(c.x)]);
+  const full=[["room",/^(\d+구역)?\d+번방$/],["order",/^(TF\d+|\d{1,2}[AP]\d{0,2})$/i],["id",/^\d{7,9}$/],["sex",SEX],["age",AGE]];
+  let n=0;
+  for(const row of rows)for(const b of row)for(const[k,re]of full)if(at(k)&&re.test(clean(b))){pts.push([nx(b.x),ny(b.y),nx(at(k).x)]);n++}
+  if(n<3)return null;
+  const A=Array.from({length:5},()=>Array(5).fill(0)),v=Array(5).fill(0);
+  for(const[x,y,u]of pts){const f=[x,y,1,-u*x,-u*y];for(let i=0;i<5;i++){v[i]+=f[i]*u;for(let j=0;j<5;j++)A[i][j]+=f[i]*f[j]}}
+  for(let i=0;i<5;i++)A[i][i]+=1e-6;
+  const h=solve(A,v);if(!h)return null;
+  const to=(x,y)=>(h[0]*x+h[1]*y+h[2])/(h[3]*x+h[4]*y+1);
+  return b=>{
+    const dx=Math.cos(b.a)*b.w/2,dy=Math.sin(b.a)*b.w/2,l=to(nx(b.x-dx),ny(b.y-dy)),r=to(nx(b.x+dx),ny(b.y+dy)),m=to(nx(b.x),ny(b.y));
+    let best=null,bd=1e9;
+    for(const c of cols){const u=nx(c.x),d=Math.abs(u-m)-(u>=l&&u<=r?10:0);if(d<bd){bd=d;best=c.key}}
+    return best;
+  };
+}
+const PERSON=/^[가-힣]{2,4}[A-Z]?$/,ANTYPE=/^(전신|척추|경막외|부위|국소|수면|감시|MAC)/i;
+function addStaff(rec,row,colOf){
+  const field=bs=>({value:bs.map(b=>b.text).join(" ").trim(),boxes:bs,low:bs.length?Math.min(...bs.map(b=>b.low)):0}),none=()=>field([]);
+  const pick=k=>colOf?row.filter(b=>colOf(b)===k):[];
+  const person=k=>{const f=field(pick(k));f.value=f.value.replace(/\s/g,"");return PERSON.test(f.value)&&!ANTYPE.test(f.value)?f:null};
+  // 머리글이 안 보이면 "집도의 · 마취종류 · 마취의" 순서를 이용합니다.
+  const i=row.findIndex(b=>ANTYPE.test(clean(b))),near=j=>i>=0&&row[j]&&PERSON.test(clean(row[j]))?field([row[j]]):null;
+  rec.surg=person("surg")||near(i-1)||none();
+  rec.anes=person("anes")||near(i+1)||none();
+  rec.op=field(pick("op"));
+  return rec;
+}
 function parse(boxes,W,H){
-  const rows=groupRows(boxes,W,H).map(parseRow).filter(r=>r&&(r.order.value||r.name.value));
+  const lines=groupRows(boxes,W,H),cols=findHeader(lines),colOf=cols&&columnMap(lines,cols,W,H);
+  const rows=lines.map(l=>{const r=parseRow(l);return r&&addStaff(r,l,colOf)}).filter(r=>r&&(r.order.value||r.name.value));
   if(new Set(rows.map(r=>r.zone).filter(Boolean)).size>1)for(const r of rows)if(r.zone)r.room.value=`${r.zone}구역${r.room.value}번방`;
   return rows;
 }

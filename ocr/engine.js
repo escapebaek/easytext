@@ -80,7 +80,7 @@ async function recognize(e,src,b){
   const[,T,C]=out.dims,p=out.data;let text="",last=0,sum=0,cnt=0,low=1;
   for(let i=0;i<T;i++){
     let k=0,v=-1;for(let j=0;j<C;j++)if(p[i*C+j]>v){v=p[i*C+j];k=j}
-    if(k&&k!==last){text+=e.dict[k]??" ";sum+=v;cnt++;low=Math.min(low,v)}
+    if(k&&k!==last){text+=e.dict[k]||" ";sum+=v;cnt++;low=Math.min(low,v)}
     last=k;
   }
   return{text:text.trim(),score:cnt?sum/cnt:0,low:cnt?low:0};
