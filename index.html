@@ -49,6 +49,11 @@ dialog textarea{height:300px;margin:8px 0}
 #ocrDlg[open]{display:flex}#ocrDlg>*{flex:none}
 .rd .c-anes{grid-column:2}.rd .c-op{grid-column:2/-1}
 .fold{display:none}
+.cat{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 12px;padding:8px 0;border-top:1px solid var(--line)}
+.cat h3{margin:0;padding-top:10px;overflow-wrap:anywhere}.cat .sizes{grid-column:2;margin:4px 0}
+#favs{margin:12px 0;padding:10px 12px;background:var(--soft);border-radius:8px}#favs h3{margin:0 0 6px;color:var(--ink)}#favs .note{margin:0 0 8px}
+.fav{border-color:var(--main);font-weight:600;max-width:100%;overflow-wrap:anywhere}
+.fv{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;padding:10px 0;border-top:1px solid var(--line)}.fv .note{grid-column:1/-1;margin:0;overflow-wrap:anywhere}
 #photoBtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:64px;font-size:19px;box-shadow:0 3px 10px #0b6b6055}
 #photoBtn:hover{background:#09584f}
 .or{display:flex;align-items:center;gap:10px;margin:14px 0 10px;color:var(--sub);font-size:14px}
@@ -65,7 +70,7 @@ dialog textarea{height:300px;margin:8px 0}
 #ocrDlg>#ocrBody{flex:0 1 auto;min-height:0;overflow:auto}
 #ocrRows{margin:8px 0}
 @media(min-width:761px){#work{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 110px);overflow:auto}}
-@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);padding:10px}.back{display:inline-block}.rd input:not([type=checkbox]),.rd select{padding:8px 6px}
+@media(max-width:760px){.cat{display:block;padding:6px 0 8px}.cat h3{padding:0;margin-bottom:4px}main{grid-template-columns:minmax(0,1fr);padding:10px}.back{display:inline-block}.rd input:not([type=checkbox]),.rd select{padding:8px 6px}
 .wide-only{display:none}.fold{display:flex;justify-content:space-between;align-items:center;width:100%;margin:0 0 8px;font-weight:600;text-align:left}.fold::after{content:"펼치기 ▾";font-weight:400;color:var(--sub);font-size:14px}.fold[aria-expanded=true]::after{content:"접기 ▴"}.folded{display:none}}
 </style>
 </head>
@@ -122,7 +127,7 @@ dialog textarea{height:300px;margin:8px 0}
 
 <dialog id="resetDlg">
   <h2>초기화</h2>
-  <p class="note">지운 내용은 되돌릴 수 없습니다. 준비물 목록 편집에서 바꾼 항목은 그대로 남습니다.</p>
+  <p class="note">지운 내용은 되돌릴 수 없습니다. 준비물 목록과 즐겨찾기 세트는 그대로 남습니다.</p>
   <div class="row"><button id="resetPicks">준비물 선택만 지우기</button><button id="resetAll" class="primary">환자와 문구 모두 지우기</button><button id="resetClose">취소</button></div>
 </dialog>
 
@@ -140,6 +145,18 @@ dialog textarea{height:300px;margin:8px 0}
   <textarea id="dText" aria-labelledby="dTitle" spellcheck="false"></textarea>
   <p class="warn" id="dErr" role="alert"></p>
   <div class="row"><button id="dOk" class="primary">적용</button><button id="dCancel">취소</button></div>
+</dialog>
+
+<dialog id="favDlg">
+  <h2>즐겨찾기 세트</h2>
+  <div id="favNew">
+    <p class="note" id="favItems"></p>
+    <div class="row"><input id="favName" maxlength="20" aria-label="세트 이름" placeholder="세트 이름 (예: 전신 기본)" style="flex:1;width:auto;min-width:0"><button id="favSave" class="primary">저장</button></div>
+    <p class="note">이 기기의 브라우저에 저장됩니다. 세트 이름에 환자 정보는 적지 마세요.</p>
+  </div>
+  <p class="warn" id="favErr" role="alert"></p>
+  <div id="favList"></div>
+  <div class="row" style="margin-top:12px"><button id="favClose">닫기</button></div>
 </dialog>
 
 <dialog id="ocrDlg">
@@ -164,17 +181,64 @@ dialog textarea{height:300px;margin:8px 0}
 <script src="ocr/schedule.js"></script>
 <script>
 "use strict";
-const DEFAULT_CATALOG=`[약물]
+const DEFAULT_CATALOG=`[Induction agents]
 propofol
 remifentanil
-rocuronium
-sevoflurane
-desflurane
+remimazolam
+etomidate
+ketamine
 
-[기도]
+[NMBA]
+rocuronium
+cisatracurium
+succinylcholine
+
+[Intubation]
+Video laryngoscope
+Fiberoptic bronchoscope
+Stylet
+LMA | 3, 4, 5
+
+[E tube]
 E tube plain | 6.0, 6.5, 7.0, 7.5, 8.0
 E tube reinforced | 6.0, 6.5, 7.0, 7.5, 8.0
-LMA | 3, 4, 5`;
+Double lumen tube | 35 Fr, 37 Fr, 39 Fr
+
+[Lines]
+IV line | 18G, 20G, 22G
+A-line
+C-line
+
+[Monitor]
+BIS
+TOF
+Cerebral oximetry
+
+[Drugs]
+sevoflurane
+desflurane
+phenylephrine
+ephedrine
+norepinephrine
+sugammadex
+
+[Fluids]
+Normal saline
+Plasma solution
+Hartmann solution
+
+[Blocks]
+Ultrasound
+Nerve block needle
+Spinal needle
+Epidural set
+ropivacaine
+lidocaine
+
+[Others]
+Air warmer
+Fluid warmer
+PCA`;
 const $=id=>document.getElementById(id);
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch{return false}}};
 function el(tag,props={},...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props))k.startsWith("aria-")?e.setAttribute(k,v):e[k]=v;e.append(...kids);return e}
@@ -218,6 +282,66 @@ let catalog;
 try{catalog=parseCatalog(store.get("catalog")||DEFAULT_CATALOG)}catch{catalog=parseCatalog(DEFAULT_CATALOG)}
 let mode=["full","mask","none"].includes(store.get("nameMode"))?store.get("nameMode"):"mask";
 let patients=[],current=null,seq=0;
+
+// 즐겨찾기 세트: [{name, items:[[준비물, 사이즈]]}]. 환자 정보가 섞일 수 있는 "직접 입력"은 저장하지 않습니다.
+let favs=[],undo=null;
+function loadFavs(){
+  const s=store.get("favorites");if(s===null)return;
+  try{favs=JSON.parse(s).filter(f=>f&&typeof f.name==="string"&&f.name&&Array.isArray(f.items)).map(f=>({name:f.name,items:f.items.filter(x=>Array.isArray(x)&&typeof x[0]==="string").map(([n,z])=>[n,typeof z==="string"?z:""])}))}catch{favs=[]}
+}
+loadFavs();
+// 다른 탭에서 바꾼 내용을 덮어쓰지 않도록, 고치기 직전에 다시 읽습니다.
+function editFavs(fn,done){
+  loadFavs();fn();
+  $("toast").textContent=store.set("favorites",JSON.stringify(favs))?done:"이 브라우저에서는 저장할 수 없어 창을 닫으면 세트가 사라집니다.";
+  renderFavList();render();
+}
+const favText=items=>items.map(([n,z])=>{const it=allItems().find(i=>i.name===n);return!it?`${n} (목록에 없음)`:!it.sizes.length?n:it.sizes.includes(z)?`${n} ${z}`:`${n} (사이즈는 환자마다 선택)`}).join(", ");
+const pickItems=p=>chosen(p).map(i=>[i.name,p.picks.get(i.name)]);
+function applyFav(p,f){
+  const before=new Map(p.picks),lost=[],swap=[];
+  for(const[n,z]of f.items){
+    const it=allItems().find(i=>i.name===n);if(!it){lost.push(n);continue}
+    const old=p.picks.get(n)||"",size=it.sizes.includes(z)?z:old;
+    if(old&&old!==size)swap.push(`${n} ${old} → ${size}`);
+    p.picks.set(n,size);
+  }
+  changed();undo={p,before};renderWork();$("favUndo")?.focus({preventScroll:true});
+  $("toast").textContent=`‘${f.name}’ 세트를 더했습니다.`+(swap.length?` 사이즈가 바뀌었습니다: ${swap.join(", ")}.`:"")+(missing(p).length?" 사이즈를 골라 주세요.":"")+(lost.length?` 준비물 목록에 없어 빠진 항목: ${lost.join(", ")}.`:"");
+}
+function favBox(p){
+  const has=f=>f.items.length&&f.items.every(([n,z])=>p.picks.has(n)&&(!z||p.picks.get(n)===z));
+  return el("div",{id:"favs"},el("h3",{textContent:"★ 즐겨찾기 세트"}),
+    ...(favs.length?[]:[el("p",{className:"note",textContent:"자주 쓰는 준비물을 아래에서 고른 뒤 세트로 저장해 두면, 다음부터 한 번에 고를 수 있습니다."})]),
+    el("div",{className:"row"},...favs.map((f,i)=>el("button",{id:`fav${i}`,className:"chip fav",textContent:f.name,title:favText(f.items),"aria-pressed":!!has(f),onclick(){applyFav(p,f)}})),
+      ...(undo?.p===p?[el("button",{id:"favUndo",textContent:"↶ 되돌리기",onclick(){p.picks=undo.before;undo=null;render();$("toast").textContent="세트를 더하기 전으로 되돌렸습니다."}})]:[]),
+      el("button",{id:"favAdd",textContent:"＋ 지금 선택을 세트로 저장",disabled:!pickItems(p).length,onclick(){openFavs(true)}}),
+      ...(favs.length?[el("button",{id:"favEdit",textContent:"세트 관리",onclick(){openFavs(false)}})]:[])));
+}
+function openFavs(adding){
+  loadFavs();$("favNew").hidden=!adding;$("favErr").textContent=$("favName").value="";
+  if(adding)$("favItems").textContent="저장할 준비물: "+favText(pickItems(current))+(current.extra.trim()?" · 직접 입력한 내용은 저장하지 않습니다.":"");
+  renderFavList();$("favDlg").showModal();if(adding)$("favName").focus();
+}
+function renderFavList(){
+  $("favList").replaceChildren(...favs.map((f,i)=>el("div",{className:"fv"},
+    el("input",{value:f.name,maxLength:20,"aria-label":`${f.name} 이름 바꾸기`,onchange(e){
+      const n=e.target.value.trim();loadFavs();
+      if(!n||n!==f.name&&favs.some(x=>x.name===n)){$("favErr").textContent=n?`‘${n}’ 세트가 이미 있습니다.`:"세트 이름을 적어 주세요.";e.target.value=f.name;return}
+      $("favErr").textContent="";editFavs(()=>{const x=favs.find(x=>x.name===f.name);if(x)x.name=n},"세트 이름을 바꿨습니다.");
+    }}),
+    el("button",{textContent:"↑","aria-label":`${f.name} 위로`,disabled:!i,onclick(){editFavs(()=>{const k=favs.findIndex(x=>x.name===f.name);if(k>0)favs.splice(k-1,0,...favs.splice(k,1))},"순서를 바꿨습니다.")}}),
+    el("button",{textContent:"삭제","aria-label":`${f.name} 삭제`,onclick(){if(confirm(`‘${f.name}’ 세트를 삭제할까요?`))editFavs(()=>{favs=favs.filter(x=>x.name!==f.name)},"세트를 삭제했습니다.")}}),
+    el("p",{className:"note",textContent:favText(f.items)}))));
+}
+$("favSave").onclick=()=>{
+  const name=$("favName").value.trim();if(!name){$("favErr").textContent="세트 이름을 적어 주세요.";return}
+  loadFavs();if(favs.some(f=>f.name===name)&&!confirm(`‘${name}’ 세트가 이미 있습니다. 지금 선택으로 바꿀까요?`))return;
+  const items=pickItems(current);$("favDlg").close();
+  editFavs(()=>{const old=favs.find(f=>f.name===name);if(old)old.items=items;else favs.push({name,items})},`‘${name}’ 세트를 저장했습니다.`);
+};
+$("favName").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)$("favSave").click()};
+$("favClose").onclick=()=>$("favDlg").close();
 
 const AN_TYPES=["전신","척추","신경차단","MAC","국소","기타"];
 function anSelect(sel,value=""){
@@ -323,6 +447,9 @@ function renderWork(){
   w.append(el("label",{className:"note",htmlFor:"opEdit",textContent:"수술명"+(p.op?"":p.dept?` (${p.dept})`:"")}),
     el("input",{id:"opEdit",value:p.op,placeholder:"수술명을 못 읽었습니다. 직접 적을 수 있습니다",oninput(e){p.op=e.target.value.trim();renderList()}}));
   if(info)w.append(el("p",{className:"note",textContent:info}));
+  if(oldCatalog())w.append(el("div",{className:"sizes",id:"catNote"},el("p",{className:"note",textContent:"준비물 분류가 10가지로 새로 나뉘었습니다. 직접 편집한 목록을 쓰고 있어 그대로 두었습니다."}),
+    el("div",{className:"row"},el("button",{id:"catMerge",textContent:"내 항목을 살려 새 분류로 바꾸기",onclick(){editCatalog(mergedText())}}),el("button",{id:"catKeep",textContent:"지금 목록 그대로 쓰기",onclick(){keepCatalog=true;store.set("keepCatalog","1");renderWork()}}))));
+  w.append(favBox(p));
   catalog.forEach((g,gi)=>{
     const row=el("div",{className:"row"}),sizes=[];
     g.items.forEach((it,ii)=>{
@@ -331,7 +458,7 @@ function renderWork(){
       if(on&&it.sizes.length)sizes.push(el("div",{className:"sizes row"},el("span",{textContent:it.name}),
         ...it.sizes.map((s,si)=>el("button",{id:`s${gi}-${ii}-${si}`,className:"chip",textContent:s,"aria-label":`${it.name} ${s}`,"aria-pressed":p.picks.get(it.name)===s,onclick(){p.picks.set(it.name,s);changed()}}))));
     });
-    w.append(el("h3",{textContent:g.title}),row,...sizes);
+    w.append(el("div",{className:"cat"},el("h3",{textContent:g.title}),row,...sizes));
   });
   w.append(el("h3",{textContent:"직접 입력"}),
     el("input",{value:p.extra,placeholder:"목록에 없는 준비물","aria-label":"직접 입력",oninput(e){p.extra=e.target.value;renderList();renderOut()}}),
@@ -339,7 +466,7 @@ function renderWork(){
   renderOut();
 }
 function render(){renderList();renderWork()}
-function changed(){const id=document.activeElement?.id;render();if(id)$(id)?.focus()}
+function changed(){undo=null;const id=document.activeElement?.id;render();if(id)$(id)?.focus()}
 
 $("addBtn").onclick=()=>{
   const v=["room","name","order"].map(k=>$(k).value.trim());
@@ -356,7 +483,7 @@ $("allBtn").onclick=()=>{
 $("viewCopy").onclick=()=>{$("viewDlg").close();copyFor(ready())};
 $("viewClose").onclick=()=>$("viewDlg").close();
 $("fAnes").onchange=$("fSurg").onchange=$("fText").oninput=()=>{const v=visible();if(v.length&&!v.includes(current))current=v[0];render()};
-function clearPicks(p){p.picks.clear();p.extra="";p.copied=""}
+function clearPicks(p){undo=null;p.picks.clear();p.extra="";p.copied=""}
 function clearAll(){patients=[];current=null;for(const k of["fAnes","fSurg","fText","room","order","name","anes","surg","an","op"])$(k).value="";fold("in",true);$("allText").textContent=$("addErr").textContent=""}
 $("resetBtn").onclick=()=>$("resetDlg").showModal();
 $("resetClose").onclick=()=>$("resetDlg").close();
@@ -376,14 +503,26 @@ $("bulkBtn").onclick=()=>openDlg("여러 명 붙여넣기","한 줄에 한 명�
   if(!ok.length)throw Error("내용을 입력해 주세요.");
   const a=ok.map(([r,o,n,anes,surg,op])=>addPatient(r,n,o,{anes,surg,op}));current=current||a[0];afterImport();
 });
-const catText=()=>catalog.map(g=>`[${g.title}]\n`+g.items.map(i=>i.name+(i.sizes.length?" | "+i.sizes.join(", "):"")).join("\n")).join("\n\n");
-$("editBtn").onclick=()=>openDlg("준비물 목록 편집","[분류] 아래에 한 줄에 하나씩 적습니다. 사이즈가 있으면 | 뒤에 쉼표로 구분하세요. 이 목록은 이 기기에 저장되니 환자 정보는 적지 마세요.",catText(),t=>{
+const catText=(c=catalog)=>c.map(g=>`[${g.title}]\n`+g.items.map(i=>i.name+(i.sizes.length?" | "+i.sizes.join(", "):"")).join("\n")).join("\n\n");
+// 예전 분류로 편집해 둔 목록은 멋대로 바꾸지 않고, 새 분류에 합친 내용을 편집 창에 보여 준 뒤 사용자가 적용합니다.
+let keepCatalog=store.get("keepCatalog")==="1";
+const oldCatalog=()=>{if(keepCatalog||!store.get("catalog"))return false;const t=parseCatalog(DEFAULT_CATALOG).map(g=>g.title);return!catalog.some(g=>t.includes(g.title))};
+function mergedText(){
+  const next=parseCatalog(DEFAULT_CATALOG),to={"약물":"Drugs","기도":"Intubation","기타":"Others"};
+  for(const g of catalog)for(const it of g.items){
+    const same=next.flatMap(x=>x.items).find(x=>x.name===it.name);if(same){same.sizes=it.sizes;continue}
+    const title=to[g.title]||g.title;let t=next.find(x=>x.title===title);if(!t){t={title,items:[]};next.push(t)}t.items.push(it);
+  }
+  return catText(next);
+}
+const editCatalog=text=>openDlg("준비물 목록 편집","[분류] 아래에 한 줄에 하나씩 적습니다. 사이즈가 있으면 | 뒤에 쉼표로 구분하세요. 이 목록은 이 기기에 저장되니 환자 정보는 적지 마세요.",text,t=>{
   const next=parseCatalog(t),names=new Set(next.flatMap(g=>g.items.map(i=>i.name)));
   const lost=patients.some(p=>[...p.picks.keys()].some(k=>!names.has(k)));
   if(lost&&!confirm("환자에게 이미 선택된 항목이 목록에서 빠집니다. 선택도 함께 해제할까요?"))throw Error("적용하지 않았습니다.");
-  catalog=next;patients.forEach(p=>{for(const k of p.picks.keys())if(!names.has(k))p.picks.delete(k)});
+  catalog=next;undo=null;patients.forEach(p=>{for(const k of p.picks.keys())if(!names.has(k))p.picks.delete(k)});
   $("toast").textContent=store.set("catalog",t)?"준비물 목록을 저장했습니다.":"이 브라우저에서는 저장할 수 없어 창을 닫으면 기본 목록으로 돌아갑니다.";
 });
+$("editBtn").onclick=()=>editCatalog(catText());
 // 사진 → OCR → 사람이 확인 → 목록에 추가
 let ocrRun=0,ocrBusy=false,ocrRows=[];
 const NEED=["room","order","name"],FIELDS=[["room","수술방"],["order","순서"],["name","환자"],["anes","마취의"],["surg","집도의"],["an","마취 방법"],["op","수술명"]];
@@ -412,7 +551,7 @@ function crop(img,bs){
   const g=c.getContext("2d");g.translate(c.width/2,30);g.scale(k,k);g.rotate(-b.a);g.translate(-b.x,-b.y);g.drawImage(img,0,0);return c;
 }
 async function openPhoto(file){
-  if(!file||["dlg","viewDlg","resetDlg"].some(d=>$(d).open))return;
+  if(!file||["dlg","viewDlg","resetDlg","favDlg"].some(d=>$(d).open))return;
   if(ocrBusy){$("toast").textContent="앞 사진을 아직 읽는 중입니다. 잠시 뒤 다시 시도해 주세요.";return}
   const run=++ocrRun;ocrBusy=true;ocrRows=[];$("ocrRows").replaceChildren();$("ocrErr").textContent="";$("ocrOk").disabled=true;$("ocrSkip").hidden=true;$("oFilters").hidden=$("oOpBox").hidden=$("keepBox").hidden=true;$("keep").checked=false;$("oNote").textContent=$("oOpMsg").textContent="";$("ocrBody").scrollTop=0;
   if(!$("ocrDlg").open)$("ocrDlg").showModal();
