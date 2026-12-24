@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- 외부 통신 차단: 이 페이지는 어떤 서버에도 연결할 수 없습니다 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>수술 준비 문구</title>
+<style>
+:root{--bg:#eef2f1;--panel:#fff;--ink:#16302d;--sub:#566b68;--line:#cbd6d3;--main:#0b6b60;--soft:#dcefeb;--warn:#9a3b00}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:19px;margin:0}h2{font-size:16px;margin:0 0 8px}h3{font-size:14px;color:var(--sub);margin:16px 0 6px}
+button,input,textarea,select{font:inherit;color:inherit}
+button{min-height:42px;padding:6px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
+button:hover{border-color:var(--main)}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid #58a99e;outline-offset:1px}
+.primary{background:var(--main);color:#fff;border-color:var(--main);font-weight:600}
+input,textarea,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-height:42px}
+main{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;padding:16px;max-width:1200px;margin:auto}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.add{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.add .wide{grid-column:1/-1}
+.pt{display:flex;gap:6px;margin-bottom:6px}
+.pt .go{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
+.pt .go[aria-pressed=true]{background:var(--soft);border-color:var(--main)}
+.pt small{display:block;color:var(--sub)}
+.chip[aria-pressed=true]{background:var(--main);color:#fff;border-color:var(--main)}
+.sizes{margin:8px 0;padding:8px 10px;background:var(--soft);border-radius:8px}
+.out{position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line);margin:16px -16px -16px;padding:12px 16px 16px;border-radius:0 0 10px 10px}
+.msg{padding:10px 12px;background:var(--bg);border-radius:8px;margin-bottom:8px;overflow-wrap:anywhere;user-select:all}
+.note{color:var(--sub);font-size:14px;margin:6px 0}.warn{color:var(--warn);font-weight:600}
+dialog{width:min(600px,94vw);border:1px solid var(--line);border-radius:12px;padding:20px;color:var(--ink)}
+dialog::backdrop{background:#0b1f1c88}
+dialog textarea{height:300px;margin:8px 0}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);padding:10px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>수술 준비 문구</h1>
+  <div class="row">
+    <label class="row" for="nameMode">이름 표시</label>
+    <select id="nameMode" style="width:auto"><option value="full">그대로</option><option value="mask">가운데 가리기</option><option value="none">이름 빼기</option></select>
+    <button id="editBtn">준비물 목록 편집</button>
+  </div>
+</header>
+<main>
+  <section>
+    <h2>수술 목록</h2>
+    <div class="add">
+      <input id="room" aria-label="수술방" placeholder="수술방 (예: 1)">
+      <input id="order" aria-label="수술 순서" placeholder="순서 (예: TF1)">
+      <input id="name" class="wide" aria-label="환자" placeholder="환자 (예: A)">
+      <button id="addBtn" class="primary">추가</button>
+      <button id="bulkBtn">여러 명 붙여넣기</button>
+    </div>
+    <p class="note warn" id="addErr" role="alert"></p>
+    <div id="list"></div>
+    <div class="row"><button id="allBtn">전체 문구 복사</button><button id="clearBtn">목록 비우기</button></div>
+    <p class="note">환자 목록은 저장되지 않으며, 창을 닫으면 사라집니다.</p>
+  </section>
+  <section id="work"></section>
+</main>
+<p id="toast" role="status" class="note" style="text-align:center"></p>
+
+<dialog id="dlg">
+  <h2 id="dTitle"></h2><p class="note" id="dHelp"></p>
+  <textarea id="dText" aria-labelledby="dTitle" spellcheck="false"></textarea>
+  <p class="warn" id="dErr" role="alert"></p>
+  <div class="row"><button id="dOk" class="primary">적용</button><button id="dCancel">취소</button></div>
+</dialog>
+
+<script>
+"use strict";
+const DEFAULT_CATALOG=`[약물]
+propofol
+remifentanil
+rocuronium
+sevoflurane
+desflurane
+
+[기도]
+E tube plain | 6.0, 6.5, 7.0, 7.5, 8.0
+E tube reinforced | 6.0, 6.5, 7.0, 7.5, 8.0
+LMA | 3, 4, 5`;
+const $=id=>document.getElementById(id);
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch{return false}}};
+function el(tag,props={},...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props))k.startsWith("aria-")?e.setAttribute(k,v):e[k]=v;e.append(...kids);return e}
+
+function parseCatalog(text){
+  const groups=[],seen=new Set();let g=null;
+  for(const raw of text.split(/\r?\n/)){
+    const s=raw.trim();if(!s)continue;
+    const h=s.match(/^\[(.+)\]$/);
+    if(h){g={title:h[1],items:[]};groups.push(g);continue}
+    if(!g){g={title:"준비물",items:[]};groups.push(g)}
+    const i=s.indexOf("|"),name=(i<0?s:s.slice(0,i)).trim();
+    const sizes=i<0?[]:s.slice(i+1).split(",").map(x=>x.trim()).filter(Boolean);
+    if(!name)throw Error(`이름이 없는 줄이 있습니다: ${s}`);
+    if(seen.has(name))throw Error(`같은 항목이 두 번 있습니다: ${name}`);
+    seen.add(name);g.items.push({name,sizes});
+  }
+  if(!seen.size)throw Error("준비물을 한 개 이상 적어 주세요.");
+  return groups;
+}
+const roomLabel=r=>/^\d+$/.test(r)?r+"번방":r;
+function parsePatients(text){
+  const ok=[],bad=[];
+  text.split(/\r?\n/).forEach((raw,i)=>{
+    const s=raw.trim();if(!s)return;
+    const f=(/[\t,\/]/.test(s)?s.split(/[\t,\/]/):s.split(/\s+/)).map(x=>x.trim());
+    if(f.length===3&&f.every(Boolean))ok.push(f);else bad.push(i+1);
+  });
+  return{ok,bad};
+}
+function showName(n){
+  if(mode==="none")return"";
+  if(mode!=="mask")return n;
+  const c=[...n];
+  return c.length<2?n:c.length===2?c[0]+"O":c[0]+"O".repeat(c.length-2)+c.at(-1);
+}
+
+let catalog;
+try{catalog=parseCatalog(store.get("catalog")||DEFAULT_CATALOG)}catch{catalog=parseCatalog(DEFAULT_CATALOG)}
+let mode=["full","mask","none"].includes(store.get("nameMode"))?store.get("nameMode"):"full";
+let patients=[],current=null,seq=0;
+
+const allItems=()=>catalog.flatMap(g=>g.items);
+const chosen=p=>allItems().filter(i=>p.picks.has(i.name));
+const missing=p=>chosen(p).filter(i=>i.sizes.length&&!i.sizes.includes(p.picks.get(i.name))).map(i=>i.name);
+const parts=p=>[...chosen(p).map(i=>i.sizes.length?`${i.name} ${p.picks.get(i.name)||"?"}`:i.name),...(p.extra.trim()?[p.extra.trim()]:[])];
+const message=p=>[roomLabel(p.room),showName(p.name),p.order,parts(p).join(", ")+" 준비해주세요"].filter(Boolean).join("/");
+
+function addPatient(room,name,order){const p={id:++seq,room,name,order,picks:new Map(),extra:"",copied:""};patients.push(p);return p}
+async function copy(text){
+  try{await navigator.clipboard.writeText(text);return true}catch{}
+  const t=el("textarea",{value:text});document.body.append(t);t.select();
+  let ok=false;try{ok=document.execCommand("copy")}catch{}t.remove();return ok;
+}
+async function copyFor(list){
+  const snap=list.map(p=>[p,message(p)]);
+  if(await copy(snap.map(x=>x[1]).join("\n"))){snap.forEach(([p,m])=>p.copied=m);$("toast").textContent=`${snap.length}건 복사했습니다. 메신저에 붙여넣으세요.`}
+  else $("toast").textContent="자동 복사가 막혀 있습니다. 문구를 직접 선택해 복사해 주세요.";
+  renderList();renderOut();
+}
+
+function renderList(){
+  const box=$("list");box.replaceChildren();
+  const rooms=[...new Set(patients.map(p=>p.room))].sort((a,b)=>a.localeCompare(b,"ko",{numeric:true}));
+  for(const r of rooms){
+    box.append(el("h3",{textContent:roomLabel(r)}));
+    for(const p of patients.filter(p=>p.room===r)){
+      const n=parts(p).length;
+      const st=!n?"준비물 없음":missing(p).length?"사이즈 선택 필요":p.copied===message(p)?"복사함":`${n}개 선택`;
+      box.append(el("div",{className:"pt"},
+        el("button",{className:"go","aria-pressed":p===current,onclick(){current=p;render()}},`${p.order} · ${p.name}`,el("small",{textContent:st})),
+        el("button",{textContent:"삭제","aria-label":`${p.order} ${p.name} 삭제`,onclick(){if(parts(p).length&&!confirm("선택한 준비물도 함께 삭제됩니다. 삭제할까요?"))return;patients=patients.filter(x=>x!==p);if(current===p)current=patients[0]||null;render()}})));
+    }
+  }
+  const ready=patients.filter(p=>parts(p).length);
+  $("allBtn").disabled=!ready.length||ready.some(p=>missing(p).length);
+  $("clearBtn").disabled=!patients.length;
+}
+function renderOut(){
+  const o=$("out");if(!o||!current)return;
+  const n=parts(current).length,miss=missing(current);
+  o.replaceChildren(
+    el("div",{className:"msg",id:"msg",textContent:n?message(current):"준비물을 선택하면 문구가 여기에 나타납니다."}),
+    ...(miss.length?[el("p",{className:"note warn",textContent:`사이즈를 선택해 주세요: ${miss.join(", ")}`})]:[]),
+    el("button",{id:"copyBtn",className:"primary",textContent:n&&current.copied===message(current)?"복사함 (다시 복사)":"문구 복사",disabled:!n||miss.length>0,onclick(){copyFor([current])}}));
+}
+function renderWork(){
+  const w=$("work");w.replaceChildren();
+  if(!current){w.append(el("h2",{textContent:"환자를 추가해 주세요"}),el("p",{className:"note",textContent:"수술방, 순서, 환자를 입력하면 준비물을 고를 수 있습니다."}));return}
+  const p=current;
+  w.append(el("h2",{textContent:`${roomLabel(p.room)} · ${p.order} · ${p.name}`}));
+  catalog.forEach((g,gi)=>{
+    const row=el("div",{className:"row"}),sizes=[];
+    g.items.forEach((it,ii)=>{
+      const on=p.picks.has(it.name);
+      row.append(el("button",{id:`i${gi}-${ii}`,className:"chip",textContent:it.name,"aria-pressed":on,onclick(){on?p.picks.delete(it.name):p.picks.set(it.name,"");changed()}}));
+      if(on&&it.sizes.length)sizes.push(el("div",{className:"sizes row"},el("span",{textContent:it.name}),
+        ...it.sizes.map((s,si)=>el("button",{id:`s${gi}-${ii}-${si}`,className:"chip",textContent:s,"aria-label":`${it.name} ${s}`,"aria-pressed":p.picks.get(it.name)===s,onclick(){p.picks.set(it.name,s);changed()}}))));
+    });
+    w.append(el("h3",{textContent:g.title}),row,...sizes);
+  });
+  w.append(el("h3",{textContent:"직접 입력"}),
+    el("input",{value:p.extra,placeholder:"목록에 없는 준비물","aria-label":"직접 입력",oninput(e){p.extra=e.target.value;renderList();renderOut()}}),
+    el("div",{className:"out",id:"out"}));
+  renderOut();
+}
+function render(){renderList();renderWork()}
+function changed(){const id=document.activeElement?.id;render();if(id)$(id)?.focus()}
+
+$("addBtn").onclick=()=>{
+  const v=["room","name","order"].map(k=>$(k).value.trim());
+  if(v.some(x=>!x)){$("addErr").textContent="수술방, 순서, 환자를 모두 입력해 주세요.";return}
+  $("addErr").textContent="";current=addPatient(...v);$("order").value=$("name").value="";render();$("order").focus();
+};
+for(const k of["room","order","name"])$(k).onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)$("addBtn").click()};
+$("allBtn").onclick=()=>copyFor(patients.filter(p=>parts(p).length));
+$("clearBtn").onclick=()=>{if(confirm("환자 목록을 모두 지울까요?")){patients=[];current=null;render()}};
+$("nameMode").value=mode;
+$("nameMode").onchange=e=>{mode=e.target.value;store.set("nameMode",mode);render()};
+
+let apply;
+function openDlg(title,help,text,fn){$("dTitle").textContent=title;$("dHelp").textContent=help;$("dText").value=text;$("dErr").textContent="";apply=fn;$("dlg").showModal()}
+$("dOk").onclick=()=>{try{apply($("dText").value);$("dText").value="";$("dlg").close();render()}catch(e){$("dErr").textContent=e.message}};
+$("dCancel").onclick=()=>$("dlg").close();
+$("dlg").onclose=()=>{$("dText").value=""};
+$("bulkBtn").onclick=()=>openDlg("여러 명 붙여넣기","한 줄에 한 명씩, 수술방 / 순서 / 환자 순서로 적어 주세요. 예: 1 / TF1 / A","",t=>{
+  const{ok,bad}=parsePatients(t);
+  if(bad.length)throw Error(`${bad.join(", ")}번째 줄의 형식을 확인해 주세요.`);
+  if(!ok.length)throw Error("내용을 입력해 주세요.");
+  const a=ok.map(([r,o,n])=>addPatient(r,n,o));current=current||a[0];
+});
+const catText=()=>catalog.map(g=>`[${g.title}]\n`+g.items.map(i=>i.name+(i.sizes.length?" | "+i.sizes.join(", "):"")).join("\n")).join("\n\n");
+$("editBtn").onclick=()=>openDlg("준비물 목록 편집","[분류] 아래에 한 줄에 하나씩 적습니다. 사이즈가 있으면 | 뒤에 쉼표로 구분하세요. 이 목록은 이 기기에 저장되니 환자 정보는 적지 마세요.",catText(),t=>{
+  const next=parseCatalog(t),names=new Set(next.flatMap(g=>g.items.map(i=>i.name)));
+  const lost=patients.some(p=>[...p.picks.keys()].some(k=>!names.has(k)));
+  if(lost&&!confirm("환자에게 이미 선택된 항목이 목록에서 빠집니다. 선택도 함께 해제할까요?"))throw Error("적용하지 않았습니다.");
+  catalog=next;patients.forEach(p=>{for(const k of p.picks.keys())if(!names.has(k))p.picks.delete(k)});
+  $("toast").textContent=store.set("catalog",t)?"준비물 목록을 저장했습니다.":"이 브라우저에서는 저장할 수 없어 창을 닫으면 기본 목록으로 돌아갑니다.";
+});
+addEventListener("beforeunload",e=>{if(patients.length)e.preventDefault()});
+render();
+</script>
+</body>
+</html>
