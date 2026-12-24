@@ -183,10 +183,15 @@ dialog textarea{height:300px;margin:8px 0}
 "use strict";
 const DEFAULT_CATALOG=`[Induction agents]
 propofol
-remifentanil
 remimazolam
 etomidate
 ketamine
+
+[Analgesia]
+remifentanil
+sufentanil
+alfentanil
+fentanyl
 
 [NMBA]
 rocuronium
@@ -447,8 +452,10 @@ function renderWork(){
   w.append(el("label",{className:"note",htmlFor:"opEdit",textContent:"수술명"+(p.op?"":p.dept?` (${p.dept})`:"")}),
     el("input",{id:"opEdit",value:p.op,placeholder:"수술명을 못 읽었습니다. 직접 적을 수 있습니다",oninput(e){p.op=e.target.value.trim();renderList()}}));
   if(info)w.append(el("p",{className:"note",textContent:info}));
-  if(oldCatalog())w.append(el("div",{className:"sizes",id:"catNote"},el("p",{className:"note",textContent:"준비물 분류가 10가지로 새로 나뉘었습니다. 직접 편집한 목록을 쓰고 있어 그대로 두었습니다."}),
+  if(oldCatalog())w.append(el("div",{className:"sizes",id:"catNote"},el("p",{className:"note",textContent:"준비물 분류가 11가지로 새로 나뉘었습니다. 직접 편집한 목록을 쓰고 있어 그대로 두었습니다."}),
     el("div",{className:"row"},el("button",{id:"catMerge",textContent:"내 항목을 살려 새 분류로 바꾸기",onclick(){editCatalog(mergedText())}}),el("button",{id:"catKeep",textContent:"지금 목록 그대로 쓰기",onclick(){keepCatalog=true;store.set("keepCatalog","1");renderWork()}}))));
+  else if(noAnalgesia())w.append(el("div",{className:"sizes",id:"catNote"},el("p",{className:"note",textContent:"기본 목록에 Analgesia 분류가 생겼습니다. 직접 편집한 목록을 쓰고 있어 그대로 두었습니다."}),
+    el("div",{className:"row"},el("button",{id:"catMerge",textContent:"내 목록에 Analgesia 넣기",onclick(){editCatalog(analgesiaText())}}),el("button",{id:"catKeep",textContent:"지금 목록 그대로 쓰기",onclick(){keepAnalgesia=true;store.set("keepAnalgesia","1");renderWork()}}))));
   w.append(favBox(p));
   catalog.forEach((g,gi)=>{
     const row=el("div",{className:"row"}),sizes=[];
@@ -514,6 +521,18 @@ function mergedText(){
     const title=to[g.title]||g.title;let t=next.find(x=>x.title===title);if(!t){t={title,items:[]};next.push(t)}t.items.push(it);
   }
   return catText(next);
+}
+// 새 분류로 이미 편집한 목록에는 Analgesia만 넣습니다. 다른 분류에 있던 같은 약은 옮기고, 나머지는 건드리지 않습니다.
+let keepAnalgesia=store.get("keepAnalgesia")==="1";
+const noAnalgesia=()=>!keepAnalgesia&&!keepCatalog&&!!store.get("catalog")&&!catalog.some(g=>g.title.trim().toLowerCase()==="analgesia");
+function analgesiaText(){
+  const next=catalog.map(g=>({title:g.title,items:g.items.slice()}));
+  const items=parseCatalog(DEFAULT_CATALOG).find(g=>g.title==="Analgesia").items.map(d=>{
+    for(const g of next){const i=g.items.findIndex(x=>x.name.toLowerCase()===d.name);if(i>=0)return g.items.splice(i,1)[0]}
+    return d;
+  });
+  next.splice(next.findIndex(g=>g.title==="Induction agents")+1,0,{title:"Analgesia",items});
+  return catText(next.filter(g=>g.items.length));
 }
 const editCatalog=text=>openDlg("준비물 목록 편집","[분류] 아래에 한 줄에 하나씩 적습니다. 사이즈가 있으면 | 뒤에 쉼표로 구분하세요. 이 목록은 이 기기에 저장되니 환자 정보는 적지 마세요.",text,t=>{
   const next=parseCatalog(t),names=new Set(next.flatMap(g=>g.items.map(i=>i.name)));
