@@ -91,7 +91,8 @@ dialog textarea{height:300px;margin:8px 0}
   <h1>수술 준비 문구</h1>
   <div class="row">
     <button id="resetBtn">초기화</button>
-    <button id="editBtn">준비물 목록 편집</button>
+    <button id="editBtn">준비물 편집</button>
+    <button id="moveBtn">설정 옮기기</button>
   </div>
 </header>
 <main>
@@ -160,6 +161,27 @@ dialog textarea{height:300px;margin:8px 0}
   <textarea id="dText" aria-labelledby="dTitle" spellcheck="false"></textarea>
   <p class="warn" id="dErr" role="alert"></p>
   <div class="row"><button id="dOk" class="primary">적용</button><button id="dCancel">취소</button><button id="dDefault" hidden>기본 목록 불러오기</button></div>
+</dialog>
+
+<dialog id="moveDlg">
+  <h2>설정 옮기기</h2>
+  <p class="note">준비물 목록과 즐겨찾기 세트는 기기(브라우저)마다 따로 저장됩니다. 다른 기기에서도 쓰려면 한 번 옮겨 주세요. 환자 정보는 들어가지 않습니다.</p>
+  <h3>1. 설정이 있는 기기에서</h3>
+  <p class="note">링크를 복사해 메신저의 ‘나에게 보내기’로 보내고, 다른 기기에서 그 링크를 엽니다.</p>
+  <button id="moveCopy" class="primary">내 설정 링크 복사</button>
+  <textarea id="moveOut" readonly aria-label="내 설정 링크" style="height:80px" hidden></textarea>
+  <h3>2. 설정을 받을 기기에서</h3>
+  <p class="note">링크를 열어도 안 되면 여기에 붙여넣으세요.</p>
+  <div class="row"><input id="moveIn" aria-label="받은 설정 링크" placeholder="받은 링크 붙여넣기" style="flex:1;width:auto;min-width:0"><button id="moveGet">가져오기</button></div>
+  <p class="warn" id="moveMsg" role="status"></p>
+  <div class="row"><button id="moveClose">닫기</button></div>
+</dialog>
+
+<dialog id="gotDlg">
+  <h2>받은 설정을 이 기기에 적용할까요?</h2>
+  <p id="gotInfo" style="overflow-wrap:anywhere"></p>
+  <p class="note warn" id="gotWarn"></p>
+  <div class="row"><button id="gotOk" class="primary">적용</button><button id="gotNo">취소</button></div>
 </dialog>
 
 <dialog id="favDlg">
@@ -269,7 +291,7 @@ Air warmer
 Fluid warmer
 PCA`;
 const $=id=>document.getElementById(id);
-const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch{return false}}};
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch{return false}},del(k){try{localStorage.removeItem(k)}catch{}}};
 function el(tag,props={},...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props))k.startsWith("aria-")?e.setAttribute(k,v):e[k]=v;e.append(...kids);return e}
 
 // "이름 | 사이즈"는 문구에 "이름 사이즈"로, "이름 > 종류"는 고른 종류만 나옵니다(solo).
@@ -317,7 +339,10 @@ let patients=[],current=null,seq=0,editing=false;
 let favs=[],undo=null;
 function loadFavs(){
   const s=store.get("favorites");if(s===null)return;
-  try{favs=JSON.parse(s).filter(f=>f&&typeof f.name==="string"&&f.name&&Array.isArray(f.items)).map(f=>({name:f.name,items:f.items.filter(x=>Array.isArray(x)&&typeof x[0]==="string").map(([n,z])=>[n,typeof z==="string"?z:""])}))}catch{favs=[]}
+  try{favs=cleanFavs(JSON.parse(s))}catch{favs=[]}
+}
+function cleanFavs(list){
+  return list.filter(f=>f&&typeof f.name==="string"&&f.name&&Array.isArray(f.items)).map(f=>({name:f.name,items:f.items.filter(x=>Array.isArray(x)&&typeof x[0]==="string").map(([n,z])=>[n,typeof z==="string"?z:""])}));
 }
 loadFavs();
 // 다른 탭에서 바꾼 내용을 덮어쓰지 않도록, 고치기 직전에 다시 읽습니다.
@@ -449,7 +474,8 @@ function leave(){
   return missing(p).length?`! ${p.order} ${p.name}: 사이즈나 종류를 아직 고르지 않았습니다 (${missing(p).join(", ")})`:`✓ ${p.order} ${p.name} 선택 완료`;
 }
 function select(p){$("toast").textContent=p===current?"":leave();if(p!==current)editing=false;current=p;render();$("work").scrollTop=0;if(narrow()){fold("in",false);fold("list",false);$("work").scrollIntoView()}}
-function renderList(){
+function renderList(){steady(drawList)}
+function drawList(){
   const box=$("list");box.replaceChildren();
   $("filters").hidden=!patients.length;
   fillSelect($("fAnes"),"마취의",patients.map(p=>p.anes));fillSelect($("fSurg"),"집도의",patients.map(p=>p.surg));
@@ -509,8 +535,33 @@ function editBox(p){
   return box;
 }
 const title=p=>`${roomLabel(p.room)} · ${p.order} · ${p.name}`;
+// 버튼을 누를 때 화면이 튕기지 않게 합니다. 다시 그린 뒤 누른 버튼(없으면 화면)을 원래 자리에 둡니다.
+let tapped=null,holding=false;
+addEventListener("click",e=>{const id=e.target.closest?.("[id]")?.id;tapped=id;setTimeout(()=>{if(tapped===id)tapped=null})},true);
+function steady(draw){
+  if(holding)return draw();
+  const at=()=>{const e=tapped&&$(tapped);return e&&!e.closest("#bar,dialog")&&e.getClientRects().length?e.getBoundingClientRect().top:null},y=scrollY,w=$("work"),wy=w.scrollTop,top=at();
+  holding=true;try{draw()}finally{holding=false}
+  if(w.scrollTop!==wy)w.scrollTop=wy;
+  if(scrollY!==y)scrollTo(0,y);
+  const now=at(),d=top===null||now===null?0:now-top;if(Math.abs(d)<=1)return;
+  if($(tapped).closest("#work")&&getComputedStyle(w).position==="sticky")w.scrollTop+=d;else scrollBy(0,d);
+}
+// 같은 환자를 다시 그릴 때는 달라진 묶음만 바꿉니다. 전부 지우면 화면이 잠깐 짧아져 맨 위로 튕기는 브라우저가 있습니다.
+let drawn={};
 function renderWork(){
-  const w=$("work");w.replaceChildren();
+  steady(()=>{
+    const w=$("work"),next=el("div");buildWork(next);
+    if(drawn.p!==current||drawn.c!==catalog||w.children.length!==next.children.length)w.replaceChildren(...next.childNodes);
+    else[...next.children].forEach((n,i)=>{
+      const o=w.children[i];if(o.id==="out")return;
+      if(!o.isEqualNode(n)){o.replaceWith(n);return}
+      const f=x=>[x,...x.querySelectorAll("*")].filter(e=>/^(INPUT|SELECT)$/.test(e.tagName)),a=f(o);f(n).forEach((e,k)=>{if(a[k].value!==e.value)a[k].value=e.value});
+    });
+    drawn={p:current,c:catalog};renderOut();
+  });
+}
+function buildWork(w){
   if(!current){w.append(el("h2",{textContent:"환자를 추가해 주세요"}),el("p",{className:"note",textContent:"수술방, 순서, 환자를 입력하면 준비물을 고를 수 있습니다."}));return}
   const p=current;
   w.append(el("button",{className:"back",textContent:"← 수술 목록",onclick:showList}),el("div",{className:"head"},badge(status(p)),el("h2",{id:"workTitle",textContent:title(p)}),...(status(p)==="done"?[el("span",{className:"tag",textContent:"선택 완료"})]:[]),...(editing?[]:[el("button",{id:"editInfo",textContent:"✎ 정보 수정",onclick(){editing=true;renderWork();$("e_order").focus()}})])),...(editing?[editBox(p)]:[]));
@@ -536,10 +587,9 @@ function renderWork(){
   w.append(el("h3",{textContent:"직접 입력"}),
     el("input",{value:p.extra,placeholder:"목록에 없는 준비물","aria-label":"직접 입력",oninput(e){p.extra=e.target.value;renderList();renderOut()}}),
     el("div",{className:"out",id:"out"}));
-  renderOut();
 }
-function render(){renderList();renderWork()}
-function changed(){undo=null;const id=document.activeElement?.id;render();if(id)$(id)?.focus({preventScroll:true})}
+function render(){steady(()=>{drawList();renderWork()})}
+function changed(){undo=null;const id=document.activeElement?.id;render();if(id&&document.activeElement?.id!==id)$(id)?.focus({preventScroll:true})}
 
 $("addBtn").onclick=()=>{
   const v=["room","name","order"].map(k=>$(k).value.trim());
@@ -605,13 +655,58 @@ function addedText(){
   }
   return catText(next.filter(g=>g.items.length));
 }
-const editCatalog=text=>openDlg("준비물 목록 편집","[분류] 아래에 한 줄에 하나씩 적습니다. ‘IV line | 18G, 20G’처럼 | 뒤에 적으면 문구에 ‘IV line 18G’로, ‘EEG > BIS, PSI’처럼 > 뒤에 적으면 고른 ‘BIS’만 나옵니다. 이 목록은 이 기기에 저장되니 환자 정보는 적지 마세요.",text,t=>{
+function useCatalog(t){
   const next=parseCatalog(t),moved=patients.map(p=>[...p.picks].map(([n,z])=>resolve(n,z,next)));
   if(moved.some(m=>m.includes(null))&&!confirm("환자에게 이미 선택된 항목이 목록에서 빠집니다. 선택도 함께 해제할까요?"))throw Error("적용하지 않았습니다.");
   catalog=next;undo=null;patients.forEach((p,i)=>p.picks=new Map(moved[i].filter(Boolean).map(f=>[f.it.name,f.size])));
+}
+const editCatalog=text=>openDlg("준비물 목록 편집","[분류] 아래에 한 줄에 하나씩 적습니다. ‘IV line | 18G, 20G’처럼 | 뒤에 적으면 문구에 ‘IV line 18G’로, ‘EEG > BIS, PSI’처럼 > 뒤에 적으면 고른 ‘BIS’만 나옵니다. 이 목록은 이 기기에 저장되니 환자 정보는 적지 마세요.",text,t=>{
+  useCatalog(t);
   $("toast").textContent=store.set("catalog",t)?"준비물 목록을 저장했습니다.":"이 브라우저에서는 저장할 수 없어 창을 닫으면 기본 목록으로 돌아갑니다.";
 });
 $("editBtn").onclick=()=>editCatalog(catText());
+// 설정 옮기기: 준비물 목록과 세트만 링크의 # 뒤에 담습니다. # 뒤의 내용은 서버로 전송되지 않습니다.
+const pipe=async(bytes,t)=>new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(t)).arrayBuffer());
+async function packSettings(){
+  loadFavs();
+  const z=await pipe(new TextEncoder().encode(JSON.stringify({v:1,catalog:store.get("catalog")?catText():"",favorites:favs})),new CompressionStream("deflate-raw"));
+  return btoa(String.fromCharCode(...z)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+async function unpackSettings(text){
+  const m=text.match(/set=([\w-]+)/)||text.trim().match(/^([\w-]{20,})$/);if(!m||m[1].length>60000)throw Error("설정 링크가 아닙니다.");
+  const raw=await pipe(Uint8Array.from(atob(m[1].replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0)),new DecompressionStream("deflate-raw")),o=JSON.parse(new TextDecoder().decode(raw));
+  if(o.v!==1||typeof o.catalog!=="string"||!Array.isArray(o.favorites))throw Error("설정 링크가 아닙니다.");
+  const groups=parseCatalog(o.catalog||DEFAULT_CATALOG);
+  return{catalog:o.catalog,groups,favorites:cleanFavs(o.favorites)};
+}
+let got=null;
+async function receive(text){
+  try{got=await unpackSettings(text)}catch{$("moveMsg").textContent=$("toast").textContent="설정을 읽지 못했습니다. 링크 전체가 복사됐는지 확인해 주세요.";return}
+  $("moveDlg").close();const n=got.groups.flatMap(g=>g.items).length;loadFavs();
+  $("gotInfo").textContent=`준비물 ${n}개`+(got.catalog?"":" (기본 목록)")+`, 즐겨찾기 세트 ${got.favorites.length}개`+(got.favorites.length?`: ${got.favorites.map(f=>f.name).join(", ")}`:"");
+  $("gotWarn").textContent=store.get("catalog")||favs.length?`이 기기에 저장된 준비물 목록과 세트 ${favs.length}개는 받은 설정으로 바뀝니다.`:"";
+  if(!$("gotDlg").open)$("gotDlg").showModal();
+}
+$("gotOk").onclick=()=>{
+  try{useCatalog(got.catalog||DEFAULT_CATALOG)}catch(e){$("gotWarn").textContent=e.message;return}
+  let ok=true;if(got.catalog)ok=store.set("catalog",got.catalog);else store.del("catalog");
+  favs=got.favorites;ok=store.set("favorites",JSON.stringify(favs))&&ok;$("gotDlg").close();render();
+  $("toast").textContent=ok?"받은 설정을 이 기기에 저장했습니다.":"이 브라우저에서는 저장할 수 없어 창을 닫으면 사라집니다.";
+};
+$("gotNo").onclick=()=>$("gotDlg").close();
+$("moveBtn").onclick=()=>{$("moveMsg").textContent=$("moveIn").value="";$("moveOut").hidden=true;$("moveDlg").showModal()};
+$("moveClose").onclick=()=>$("moveDlg").close();
+$("moveCopy").onclick=async()=>{
+  try{
+    const code=await packSettings(),text=location.protocol==="file:"?"set="+code:location.origin+location.pathname+"#set="+code;
+    $("moveOut").value=text;$("moveOut").hidden=false;let ok=true;
+    try{await navigator.clipboard.writeText(text)}catch{$("moveOut").focus();$("moveOut").select();try{ok=document.execCommand("copy")}catch{ok=false}}
+    $("moveMsg").textContent=ok?"복사했습니다. 다른 기기로 보내 열어 주세요.":"자동 복사가 막혀 있습니다. 위 칸의 내용을 모두 선택해 복사해 주세요.";
+  }catch{$("moveMsg").textContent="이 브라우저에서는 만들 수 없습니다. 최신 Chrome·Edge·Safari에서 열어 주세요."}
+};
+$("moveGet").onclick=()=>receive($("moveIn").value);
+function fromLink(){if(!/^#set=/.test(location.hash))return;const h=location.hash;history.replaceState(null,"",location.pathname+location.search);document.querySelectorAll("dialog[open]").forEach(d=>d.close());receive(h)}
+addEventListener("hashchange",fromLink);
 // 사진 → OCR → 사람이 확인 → 목록에 추가
 let ocrRun=0,ocrBusy=false,ocrRows=[];
 const NEED=["room","order","name"],FIELDS=[["room","수술방"],["order","순서"],["name","환자"],["anes","마취의"],["surg","집도의"],["an","마취 방법"],["op","수술명"]];
@@ -640,7 +735,7 @@ function crop(img,bs){
   const g=c.getContext("2d");g.translate(c.width/2,30);g.scale(k,k);g.rotate(-b.a);g.translate(-b.x,-b.y);g.drawImage(img,0,0);return c;
 }
 async function openPhoto(file){
-  if(!file||["dlg","viewDlg","resetDlg","favDlg"].some(d=>$(d).open))return;
+  if(!file||["dlg","viewDlg","resetDlg","favDlg","moveDlg","gotDlg"].some(d=>$(d).open))return;
   if(ocrBusy){$("toast").textContent="앞 사진을 아직 읽는 중입니다. 잠시 뒤 다시 시도해 주세요.";return}
   const run=++ocrRun;ocrBusy=true;ocrRows=[];$("ocrRows").replaceChildren();$("ocrErr").textContent="";$("ocrOk").disabled=true;$("ocrSkip").hidden=true;$("oFilters").hidden=$("oOpBox").hidden=$("keepBox").hidden=true;$("keep").checked=false;$("oNote").textContent=$("oOpMsg").textContent="";$("ocrBody").scrollTop=0;
   if(!$("ocrDlg").open)$("ocrDlg").showModal();
@@ -707,7 +802,7 @@ $("ocrCancel").onclick=()=>$("ocrDlg").close();
 // 닫힘 알림은 늦게 올 수 있어, 그 사이 새 사진을 열었다면 건드리지 않습니다.
 $("ocrDlg").onclose=()=>{if($("ocrDlg").open)return;ocrRun++;ocrRows=[];$("ocrRows").replaceChildren()};
 addEventListener("beforeunload",e=>{if(patients.length)e.preventDefault()});
-render();
+render();fromLink();
 </script>
 </body>
 </html>
