@@ -144,7 +144,7 @@ dialog textarea{height:300px;margin:8px 0}
   <h2 id="dTitle"></h2><p class="note" id="dHelp"></p>
   <textarea id="dText" aria-labelledby="dTitle" spellcheck="false"></textarea>
   <p class="warn" id="dErr" role="alert"></p>
-  <div class="row"><button id="dOk" class="primary">적용</button><button id="dCancel">취소</button></div>
+  <div class="row"><button id="dOk" class="primary">적용</button><button id="dCancel">취소</button><button id="dDefault" hidden>기본 목록 불러오기</button></div>
 </dialog>
 
 <dialog id="favDlg">
@@ -182,32 +182,35 @@ dialog textarea{height:300px;margin:8px 0}
 <script>
 "use strict";
 const DEFAULT_CATALOG=`[Induction agents]
-propofol
-remimazolam
-etomidate
-ketamine
+Propofol
+Midazolam
+Remimazolam
+Etomidate
+Ketamine
 
 [Analgesia]
-remifentanil
-sufentanil
-alfentanil
-fentanyl
+Remifentanil
+Fentanyl
+Sufentanil
+Alfentanil
 
 [NMBA]
-rocuronium
-cisatracurium
-succinylcholine
+Rocuronium
+Cisatracurium
+Succinylcholine
 
 [Intubation]
 Video laryngoscope
 Fiberoptic bronchoscope
 Stylet
-LMA | 3, 4, 5
 
 [E tube]
-E tube plain | 6.0, 6.5, 7.0, 7.5, 8.0
-E tube reinforced | 6.0, 6.5, 7.0, 7.5, 8.0
+E tube plain | 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0
+E tube reinforced | 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0
+Nasal tube | 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0
 Double lumen tube | 35 Fr, 37 Fr, 39 Fr
+Blocker | Uniblocker, Others
+LMA | 3, 4, 5
 
 [Lines]
 IV line | 18G, 20G, 22G
@@ -215,9 +218,10 @@ A-line
 C-line
 
 [Monitor]
-BIS
-TOF
-Cerebral oximetry
+EEG > BIS, PSI
+TOF | Twitch view, Basic
+Cerebral oximetry > INVOS, O3
+ANi
 
 [Drugs]
 sevoflurane
@@ -253,6 +257,7 @@ const $=id=>document.getElementById(id);
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch{return false}}};
 function el(tag,props={},...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props))k.startsWith("aria-")?e.setAttribute(k,v):e[k]=v;e.append(...kids);return e}
 
+// "이름 | 사이즈"는 문구에 "이름 사이즈"로, "이름 > 종류"는 고른 종류만 나옵니다(solo).
 function parseCatalog(text){
   const groups=[],seen=new Set();let g=null;
   for(const raw of text.split(/\r?\n/)){
@@ -260,11 +265,11 @@ function parseCatalog(text){
     const h=s.match(/^\[(.+)\]$/);
     if(h){g={title:h[1],items:[]};groups.push(g);continue}
     if(!g){g={title:"준비물",items:[]};groups.push(g)}
-    const i=s.indexOf("|"),name=(i<0?s:s.slice(0,i)).trim();
+    const i=s.search(/[|>]/),name=(i<0?s:s.slice(0,i)).trim(),solo=s[i]===">";
     const sizes=i<0?[]:s.slice(i+1).split(",").map(x=>x.trim()).filter(Boolean);
     if(!name)throw Error(`이름이 없는 줄이 있습니다: ${s}`);
     if(seen.has(name))throw Error(`같은 항목이 두 번 있습니다: ${name}`);
-    seen.add(name);g.items.push({name,sizes});
+    seen.add(name);g.items.push({name,sizes,solo});
   }
   if(!seen.size)throw Error("준비물을 한 개 이상 적어 주세요.");
   return groups;
@@ -306,21 +311,21 @@ function editFavs(fn,done){
   $("toast").textContent=store.set("favorites",JSON.stringify(favs))?done:"이 브라우저에서는 저장할 수 없어 창을 닫으면 세트가 사라집니다.";
   renderFavList();render();
 }
-const favText=items=>items.map(([n,z])=>{const it=allItems().find(i=>i.name===n);return!it?`${n} (목록에 없음)`:!it.sizes.length?n:it.sizes.includes(z)?`${n} ${z}`:`${n} (사이즈는 환자마다 선택)`}).join(", ");
+const favText=items=>items.map(([n,z])=>{const f=resolve(n,z);return!f?`${n} (목록에 없음)`:f.it.sizes.length&&!f.size?`${f.it.name} (${f.it.solo?"종류":"사이즈"}는 환자마다 선택)`:itemText(f.it,f.size)}).join(", ");
 const pickItems=p=>chosen(p).map(i=>[i.name,p.picks.get(i.name)]);
 function applyFav(p,f){
   const before=new Map(p.picks),lost=[],swap=[];
   for(const[n,z]of f.items){
-    const it=allItems().find(i=>i.name===n);if(!it){lost.push(n);continue}
-    const old=p.picks.get(n)||"",size=it.sizes.includes(z)?z:old;
-    if(old&&old!==size)swap.push(`${n} ${old} → ${size}`);
-    p.picks.set(n,size);
+    const f=resolve(n,z);if(!f){lost.push(n);continue}
+    const old=p.picks.get(f.it.name)||"",size=f.size||old;
+    if(old&&old!==size)swap.push(`${f.it.name} ${old} → ${size}`);
+    p.picks.set(f.it.name,size);
   }
   changed();undo={p,before};renderWork();$("favUndo")?.focus({preventScroll:true});
-  $("toast").textContent=`‘${f.name}’ 세트를 더했습니다.`+(swap.length?` 사이즈가 바뀌었습니다: ${swap.join(", ")}.`:"")+(missing(p).length?" 사이즈를 골라 주세요.":"")+(lost.length?` 준비물 목록에 없어 빠진 항목: ${lost.join(", ")}.`:"");
+  $("toast").textContent=`‘${f.name}’ 세트를 더했습니다.`+(swap.length?` 바뀐 항목: ${swap.join(", ")}.`:"")+(missing(p).length?" 사이즈나 종류를 골라 주세요.":"")+(lost.length?` 준비물 목록에 없어 빠진 항목: ${lost.join(", ")}.`:"");
 }
 function favBox(p){
-  const has=f=>f.items.length&&f.items.every(([n,z])=>p.picks.has(n)&&(!z||p.picks.get(n)===z));
+  const has=f=>f.items.length&&f.items.every(([n,z])=>{const f=resolve(n,z);return f&&p.picks.has(f.it.name)&&(!f.size||p.picks.get(f.it.name)===f.size)});
   return el("div",{id:"favs"},el("h3",{textContent:"★ 즐겨찾기 세트"}),
     ...(favs.length?[]:[el("p",{className:"note",textContent:"자주 쓰는 준비물을 아래에서 고른 뒤 세트로 저장해 두면, 다음부터 한 번에 고를 수 있습니다."})]),
     el("div",{className:"row"},...favs.map((f,i)=>el("button",{id:`fav${i}`,className:"chip fav",textContent:f.name,title:favText(f.items),"aria-pressed":!!has(f),onclick(){applyFav(p,f)}})),
@@ -370,8 +375,18 @@ new MutationObserver(()=>{clearTimeout(toastTimer);if($("toast").textContent)toa
 const allItems=()=>catalog.flatMap(g=>g.items);
 const chosen=p=>allItems().filter(i=>p.picks.has(i.name));
 const missing=p=>chosen(p).filter(i=>i.sizes.length&&!i.sizes.includes(p.picks.get(i.name))).map(i=>i.name);
-const parts=p=>[...chosen(p).map(i=>i.sizes.length?`${i.name} ${p.picks.get(i.name)||"?"}`:i.name),...(p.extra.trim()?[p.extra.trim()]:[])];
-const message=p=>[roomLabel(p.room),showName(p.name),p.order,parts(p).join(", ")+" 준비해주세요"].filter(Boolean).join("/");
+const itemText=(i,z)=>!i.sizes.length?i.name:i.solo&&z?z:`${i.name} ${z||"?"}`;
+// 저장해 둔 이름을 지금 목록에서 찾습니다. 대소문자만 다르거나, 따로 있던 항목이 "EEG > BIS"처럼 종류로 들어간 경우도 찾습니다.
+function resolve(n,z="",cat=catalog){
+  const items=cat.flatMap(g=>g.items),low=n.toLowerCase(),it=items.find(i=>i.name===n)||items.find(i=>i.name.toLowerCase()===low);
+  if(it)return{it,size:it.sizes.includes(z)?z:""};
+  for(const i of items){const s=i.solo&&i.sizes.find(s=>s.toLowerCase()===low);if(s)return{it:i,size:s}}
+  return null;
+}
+const parts=p=>[...chosen(p).map(i=>itemText(i,p.picks.get(i.name))),...(p.extra.trim()?[p.extra.trim()]:[])];
+const message=p=>[roomLabel(p.room),showName(p.name),p.order,parts(p).join(", ")].filter(Boolean).join("/");
+// "준비해주세요"는 맨 끝에 한 번만 붙입니다. 여러 명이면 마지막 환자에게만 해당하는 말로 보이지 않게 줄을 바꿉니다.
+const compose=list=>list.map(message).join("\n")+(list.length>1?"\n":" ")+"준비해주세요";
 
 function addPatient(room,name,order,{anes="",surg="",an="",op="",dept=""}={}){const p={id:++seq,room,name,order,anes,surg,an,op,dept,picks:new Map(),extra:"",copied:""};patients.push(p);return p}
 async function copy(text){
@@ -381,7 +396,7 @@ async function copy(text){
 }
 async function copyFor(list){
   const snap=list.map(p=>[p,message(p)]);
-  if(await copy(snap.map(x=>x[1]).join("\n"))){snap.forEach(([p,m])=>p.copied=m);$("toast").textContent=`${snap.length}건 복사했습니다. 메신저에 붙여넣으세요.`}
+  if(await copy(compose(list))){snap.forEach(([p,m])=>p.copied=m);$("toast").textContent=`${snap.length}건 복사했습니다. 메신저에 붙여넣으세요.`}
   else $("toast").textContent="자동 복사가 막혀 있습니다. 문구를 직접 선택해 복사해 주세요.";
   renderList();renderOut();
 }
@@ -408,7 +423,7 @@ const byRoom=(a,b)=>a.room.localeCompare(b.room,"ko",{numeric:true})||a.id-b.id;
 const sorted=()=>patients.slice().sort(byRoom);
 const visible=()=>{const q=$("fText").value.trim().toLowerCase();return sorted().filter(p=>passes(p.anes,$("fAnes").value)&&passes(p.surg,$("fSurg").value)&&(!q||`${p.op} ${p.an} ${p.dept} ${p.name}`.toLowerCase().includes(q)))};
 const ready=()=>sorted().filter(p=>parts(p).length);
-const allText=()=>ready().map(message).join("\n");
+const allText=()=>compose(ready());
 const opLabel=p=>p.op||(p.dept?`${p.dept} (수술명 없음)`:"수술명 없음");
 function select(p){$("toast").textContent="";current=p;render();if(narrow()){fold("in",false);fold("list",false);$("work").scrollIntoView()}}
 function renderList(){
@@ -421,7 +436,7 @@ function renderList(){
   for(const p of show){
     if(p.room!==room){room=p.room;box.append(el("h3",{textContent:roomLabel(room)}))}
     const n=parts(p).length,info=[p.anes&&`마취 ${p.anes}`,p.surg&&`집도 ${p.surg}`,p.an].filter(Boolean).join(" · ");
-    const st=!n?"준비물 없음":missing(p).length?"사이즈 선택 필요":p.copied===message(p)?"복사함":`✓ ${n}개 선택`;
+    const st=!n?"준비물 없음":missing(p).length?"사이즈·종류 선택 필요":p.copied===message(p)?"복사함":`✓ ${n}개 선택`;
     box.append(el("div",{className:"pt"},
       el("button",{className:"go","aria-pressed":p===current,onclick(){select(p)}},`${p.order} · ${p.name}`,el("small",{className:"opname",textContent:opLabel(p)}),...(info?[el("small",{textContent:info})]:[]),el("small",{textContent:st})),
       el("button",{textContent:"삭제","aria-label":`${p.order} ${p.name} 삭제`,onclick(){if(parts(p).length&&!confirm("선택한 준비물도 함께 삭제됩니다. 삭제할까요?"))return;patients=patients.filter(x=>x!==p);if(current===p)current=patients[0]||null;render()}})));
@@ -435,8 +450,8 @@ function renderOut(){
   const o=$("out");if(!o||!current)return;
   const n=parts(current).length,miss=missing(current);
   o.replaceChildren(
-    el("div",{className:"msg",id:"msg",textContent:n?message(current):"준비물을 선택하면 문구가 여기에 나타납니다."}),
-    ...(miss.length?[el("p",{className:"note warn",textContent:`사이즈를 선택해 주세요: ${miss.join(", ")}`})]:[]),
+    el("div",{className:"msg",id:"msg",textContent:n?compose([current]):"준비물을 선택하면 문구가 여기에 나타납니다."}),
+    ...(miss.length?[el("p",{className:"note warn",textContent:`사이즈나 종류를 골라 주세요: ${miss.join(", ")}`})]:[]),
     el("div",{className:"row"},prevButton(),nextButton(),el("button",{id:"unpickBtn",textContent:"이 환자 준비물 지우기",disabled:!n,onclick(){clearPicks(current);render();$("toast").textContent="이 환자의 준비물을 지웠습니다."}}),el("button",{id:"copyBtn",textContent:"이 환자만 복사",disabled:!n||miss.length>0,onclick(){copyFor([current])}})));
 }
 function prevButton(){
@@ -489,7 +504,7 @@ for(const k of["room","order","name"])$(k).onkeydown=e=>{if(e.key==="Enter"&&!e.
 const showAll=()=>{$("allText").textContent=allText()};
 $("allBtn").onclick=()=>{
   const bad=ready().find(p=>missing(p).length);
-  if(bad){select(bad);$("toast").textContent=`${roomLabel(bad.room)} ${bad.order}: 사이즈를 고른 뒤 다시 눌러 주세요.`;return}
+  if(bad){select(bad);$("toast").textContent=`${roomLabel(bad.room)} ${bad.order}: 사이즈나 종류를 고른 뒤 다시 눌러 주세요.`;return}
   showAll();$("viewDlg").showModal();
 };
 $("viewCopy").onclick=()=>{$("viewDlg").close();copyFor(ready())};
@@ -505,8 +520,9 @@ $("nameMode").value=mode;
 $("nameMode").onchange=e=>{mode=e.target.value;store.set("nameMode",mode);render();showAll()};
 
 let apply;
-function openDlg(title,help,text,fn){$("dTitle").textContent=title;$("dHelp").textContent=help;$("dText").value=text;$("dErr").textContent="";apply=fn;$("dlg").showModal()}
+function openDlg(title,help,text,fn){$("dTitle").textContent=title;$("dHelp").textContent=help;$("dText").value=text;$("dErr").textContent="";$("dDefault").hidden=title!=="준비물 목록 편집";apply=fn;$("dlg").showModal()}
 $("dOk").onclick=()=>{try{apply($("dText").value);$("dText").value="";$("dlg").close();render()}catch(e){$("dErr").textContent=e.message}};
+$("dDefault").onclick=()=>{$("dText").value=DEFAULT_CATALOG;$("dErr").textContent="기본 목록을 불러왔습니다. 적용을 눌러야 바뀌고, 취소하면 지금 목록이 그대로 남습니다."};
 $("dCancel").onclick=()=>$("dlg").close();
 $("dlg").onclose=()=>{$("dText").value=""};
 $("bulkBtn").onclick=()=>openDlg("여러 명 붙여넣기","한 줄에 한 명씩, 수술방 / 순서 / 환자 순서로 적어 주세요. 뒤에 / 마취의 / 집도의 / 수술명을 더 적을 수 있습니다. 예: 1 / TF1 / A","",t=>{
@@ -515,14 +531,14 @@ $("bulkBtn").onclick=()=>openDlg("여러 명 붙여넣기","한 줄에 한 명�
   if(!ok.length)throw Error("내용을 입력해 주세요.");
   const a=ok.map(([r,o,n,anes,surg,op])=>addPatient(r,n,o,{anes,surg,op}));current=current||a[0];afterImport();
 });
-const catText=(c=catalog)=>c.map(g=>`[${g.title}]\n`+g.items.map(i=>i.name+(i.sizes.length?" | "+i.sizes.join(", "):"")).join("\n")).join("\n\n");
+const catText=(c=catalog)=>c.map(g=>`[${g.title}]\n`+g.items.map(i=>i.name+(i.sizes.length?(i.solo?" > ":" | ")+i.sizes.join(", "):"")).join("\n")).join("\n\n");
 // 예전 분류로 편집해 둔 목록은 멋대로 바꾸지 않고, 새 분류에 합친 내용을 편집 창에 보여 준 뒤 사용자가 적용합니다.
 let keepCatalog=store.get("keepCatalog")==="1";
 const oldCatalog=()=>{if(keepCatalog||!store.get("catalog"))return false;const t=parseCatalog(DEFAULT_CATALOG).map(g=>g.title);return!catalog.some(g=>t.includes(g.title))};
 function mergedText(){
   const next=parseCatalog(DEFAULT_CATALOG),to={"약물":"Drugs","기도":"Intubation","기타":"Others"};
   for(const g of catalog)for(const it of g.items){
-    const same=next.flatMap(x=>x.items).find(x=>x.name===it.name);if(same){same.sizes=it.sizes;continue}
+    const f=resolve(it.name,"",next);if(f){if(f.it.name.toLowerCase()===it.name.toLowerCase())Object.assign(f.it,it);continue}
     const title=to[g.title]||g.title;let t=next.find(x=>x.title===title);if(!t){t={title,items:[]};next.push(t)}t.items.push(it);
   }
   return catText(next);
@@ -543,11 +559,10 @@ function addedText(){
   }
   return catText(next.filter(g=>g.items.length));
 }
-const editCatalog=text=>openDlg("준비물 목록 편집","[분류] 아래에 한 줄에 하나씩 적습니다. 사이즈가 있으면 | 뒤에 쉼표로 구분하세요. 이 목록은 이 기기에 저장되니 환자 정보는 적지 마세요.",text,t=>{
-  const next=parseCatalog(t),names=new Set(next.flatMap(g=>g.items.map(i=>i.name)));
-  const lost=patients.some(p=>[...p.picks.keys()].some(k=>!names.has(k)));
-  if(lost&&!confirm("환자에게 이미 선택된 항목이 목록에서 빠집니다. 선택도 함께 해제할까요?"))throw Error("적용하지 않았습니다.");
-  catalog=next;undo=null;patients.forEach(p=>{for(const k of p.picks.keys())if(!names.has(k))p.picks.delete(k)});
+const editCatalog=text=>openDlg("준비물 목록 편집","[분류] 아래에 한 줄에 하나씩 적습니다. ‘IV line | 18G, 20G’처럼 | 뒤에 적으면 문구에 ‘IV line 18G’로, ‘EEG > BIS, PSI’처럼 > 뒤에 적으면 고른 ‘BIS’만 나옵니다. 이 목록은 이 기기에 저장되니 환자 정보는 적지 마세요.",text,t=>{
+  const next=parseCatalog(t),moved=patients.map(p=>[...p.picks].map(([n,z])=>resolve(n,z,next)));
+  if(moved.some(m=>m.includes(null))&&!confirm("환자에게 이미 선택된 항목이 목록에서 빠집니다. 선택도 함께 해제할까요?"))throw Error("적용하지 않았습니다.");
+  catalog=next;undo=null;patients.forEach((p,i)=>p.picks=new Map(moved[i].filter(Boolean).map(f=>[f.it.name,f.size])));
   $("toast").textContent=store.set("catalog",t)?"준비물 목록을 저장했습니다.":"이 브라우저에서는 저장할 수 없어 창을 닫으면 기본 목록으로 돌아갑니다.";
 });
 $("editBtn").onclick=()=>editCatalog(catText());

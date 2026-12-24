@@ -2,7 +2,9 @@
 
 수술 준비물을 클릭하면 메신저에 붙여넣을 문구를 만들어 주는 오프라인 웹페이지입니다.
 
-> 1번방/A/TF1/propofol, remifentanil, E tube plain 7.5 준비해주세요
+> 1번방/A/TF1/Propofol, Remifentanil, E tube plain 7.5  
+> 1번방/B/TF2/Propofol, LMA 4, BIS  
+> 준비해주세요
 
 ## 사용법
 
@@ -13,6 +15,12 @@
 5. 화면 아래 **N명 문구 확인하고 복사**를 누릅니다. 마지막 확인 창에서 이름을 익명화할지 고르고 복사해 메신저에 한 번만 붙여넣습니다.
 
 기본 준비물 목록은 예시입니다. **준비물 목록 편집**에서 실제 사용하는 항목으로 바꾸세요. 분류는 Induction agents, Analgesia, NMBA, Intubation, E tube, Lines, Monitor, Drugs, Fluids, Transfusion, Blocks, Others 열두 가지이며 분류 이름도 바꿀 수 있습니다.
+
+| 적는 법 | 고르면 문구에 나오는 말 |
+|---|---|
+| `A-line` | A-line |
+| `IV line \| 18G, 20G` | IV line 18G |
+| `EEG > BIS, PSI` | BIS |
 
 ### 즐겨찾기 세트
 
