@@ -34,7 +34,6 @@ section{background:var(--panel);border:1px solid var(--line);border-radius:10px;
 .out{border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
 body{padding-bottom:84px}
 #bar{position:fixed;z-index:4;left:0;right:0;bottom:0;display:flex;gap:8px;align-items:center;justify-content:center;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--panel);border-top:2px solid var(--main)}
-#viewBtn{white-space:nowrap;min-height:50px}
 #bar .primary{flex:0 1 360px;min-height:50px;font-size:17px}
 .filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
 .filters .wide{grid-column:1/-1}
@@ -65,8 +64,6 @@ dialog textarea{height:300px;margin:8px 0}
 <header>
   <h1>수술 준비 문구</h1>
   <div class="row">
-    <label class="row" for="nameMode">이름 표시</label>
-    <select id="nameMode" style="width:auto"><option value="full">그대로</option><option value="mask">가운데 가리기</option><option value="none">이름 빼기</option></select>
     <button id="editBtn">준비물 목록 편집</button>
   </div>
 </header>
@@ -102,11 +99,14 @@ dialog textarea{height:300px;margin:8px 0}
   </section>
   <section id="work"></section>
 </main>
-<div id="bar"><button id="allBtn" class="primary"></button><button id="viewBtn">미리보기</button></div>
+<div id="bar"><button id="allBtn" class="primary"></button></div>
 <p id="toast" role="status"></p>
 
 <dialog id="viewDlg">
-  <h2>한 번에 복사할 문구</h2>
+  <h2>마지막 확인</h2>
+  <label for="nameMode">환자 이름</label>
+  <select id="nameMode"><option value="mask">익명화 (김철수 → 김O수)</option><option value="full">그대로 표시</option><option value="none">이름 빼기</option></select>
+  <p class="note">메신저에 붙여넣을 문구입니다. 방·순서·준비물이 맞는지 확인하세요.</p>
   <div class="msg" id="allText"></div>
   <div class="row"><button id="viewCopy" class="primary">복사</button><button id="viewClose">닫기</button></div>
 </dialog>
@@ -176,16 +176,18 @@ function parsePatients(text){
   });
   return{ok,bad};
 }
+// 한글 이름의 첫 글자와 끝 글자만 남깁니다. "S)", "P" 같은 앞 표시와 동명이인을 구분하는 뒤쪽 A·B는 그대로 둡니다.
+function maskWord(w){const c=[...w];return c.length<2?w:c.length===2?c[0]+"O":c[0]+"O".repeat(c.length-2)+c.at(-1)}
 function showName(n){
   if(mode==="none")return"";
   if(mode!=="mask")return n;
-  const c=[...n];
-  return c.length<2?n:c.length===2?c[0]+"O":c[0]+"O".repeat(c.length-2)+c.at(-1);
+  if(/[가-힣]\s*[가-힣]/.test(n))return n.replace(/[가-힣](?:\s*[가-힣])+/g,m=>maskWord(m.replace(/\s/g,"")));
+  return n.replace(/[\p{L}]{2,}/gu,maskWord);
 }
 
 let catalog;
 try{catalog=parseCatalog(store.get("catalog")||DEFAULT_CATALOG)}catch{catalog=parseCatalog(DEFAULT_CATALOG)}
-let mode=["full","mask","none"].includes(store.get("nameMode"))?store.get("nameMode"):"full";
+let mode=["full","mask","none"].includes(store.get("nameMode"))?store.get("nameMode"):"mask";
 let patients=[],current=null,seq=0;
 
 const narrow=()=>matchMedia("(max-width:760px)").matches;
@@ -251,8 +253,8 @@ function renderList(){
       el("button",{textContent:"삭제","aria-label":`${p.order} ${p.name} 삭제`,onclick(){if(parts(p).length&&!confirm("선택한 준비물도 함께 삭제됩니다. 삭제할까요?"))return;patients=patients.filter(x=>x!==p);if(current===p)current=patients[0]||null;render()}})));
   }
   const n=ready().length;
-  $("allBtn").textContent=n?`${n}명 문구 한 번에 복사`:"준비물을 먼저 골라 주세요";
-  $("allBtn").disabled=!n;$("viewBtn").hidden=!n;$("clearBtn").disabled=!patients.length;
+  $("allBtn").textContent=n?`${n}명 문구 확인하고 복사`:"준비물을 먼저 골라 주세요";
+  $("allBtn").disabled=!n;$("clearBtn").disabled=!patients.length;
 }
 function renderOut(){
   const o=$("out");if(!o||!current)return;
@@ -298,18 +300,18 @@ $("addBtn").onclick=()=>{
   $("addErr").textContent="";current=addPatient(...v,Object.fromEntries(["anes","surg","op"].map(k=>[k,$(k).value.trim()])));$("order").value=$("name").value=$("op").value="";render();$("order").focus();
 };
 for(const k of["room","order","name"])$(k).onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)$("addBtn").click()};
-function copyAll(){
-  const list=ready(),bad=list.find(p=>missing(p).length);
-  if(bad){$("viewDlg").close();select(bad);$("toast").textContent=`${roomLabel(bad.room)} ${bad.order}: 사이즈를 고른 뒤 다시 복사해 주세요.`;return}
-  $("viewDlg").close();copyFor(list);
-}
-$("allBtn").onclick=$("viewCopy").onclick=copyAll;
-$("viewBtn").onclick=()=>{$("allText").textContent=allText();$("viewDlg").showModal()};
+const showAll=()=>{$("allText").textContent=allText()};
+$("allBtn").onclick=()=>{
+  const bad=ready().find(p=>missing(p).length);
+  if(bad){select(bad);$("toast").textContent=`${roomLabel(bad.room)} ${bad.order}: 사이즈를 고른 뒤 다시 눌러 주세요.`;return}
+  showAll();$("viewDlg").showModal();
+};
+$("viewCopy").onclick=()=>{$("viewDlg").close();copyFor(ready())};
 $("viewClose").onclick=()=>$("viewDlg").close();
 $("fAnes").onchange=$("fSurg").onchange=$("fText").oninput=()=>{const v=visible();if(v.length&&!v.includes(current))current=v[0];render()};
 $("clearBtn").onclick=()=>{if(confirm("환자 목록을 모두 지울까요?")){patients=[];current=null;$("fAnes").value=$("fSurg").value=$("fText").value="";render()}};
 $("nameMode").value=mode;
-$("nameMode").onchange=e=>{mode=e.target.value;store.set("nameMode",mode);render()};
+$("nameMode").onchange=e=>{mode=e.target.value;store.set("nameMode",mode);render();showAll()};
 
 let apply;
 function openDlg(title,help,text,fn){$("dTitle").textContent=title;$("dHelp").textContent=help;$("dText").value=text;$("dErr").textContent="";apply=fn;$("dlg").showModal()}
