@@ -37,13 +37,19 @@ section{background:var(--panel);border:1px solid var(--line);border-radius:10px;
 dialog{width:min(600px,94vw);border:1px solid var(--line);border-radius:12px;padding:20px;color:var(--ink)}
 dialog::backdrop{background:#0b1f1c88}
 dialog textarea{height:300px;margin:8px 0}
-#ocrDlg{width:min(860px,96vw)}
+#ocrDlg{width:min(860px,96vw);max-height:96vh;max-height:96dvh;flex-direction:column;padding:16px}
+#ocrDlg[open]{display:flex}#ocrDlg>*{flex:none}
 .rd{display:grid;grid-template-columns:28px 1fr 1fr 1.4fr;gap:8px;align-items:end;padding:10px 0;border-top:1px solid var(--line)}
 .rd input[type=checkbox]{width:22px;min-height:22px;margin-bottom:10px}
 .rd canvas{display:block;max-width:100%;height:30px;object-fit:contain;object-position:left;margin-bottom:4px;border-radius:4px}
 .rd .chk{border:2px solid var(--warn);background:#fff6ee}
-#ocrRows{max-height:55vh;overflow:auto;margin:8px 0}
-@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);padding:10px}}
+.rd .bad{border:3px solid #c22a1c;background:#fdecea}
+#toast{position:fixed;z-index:5;top:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;margin:0;padding:12px 18px;border-radius:10px;background:var(--ink);color:#fff;font-size:16px}
+#toast:empty{display:none}
+.back{display:none;margin-bottom:12px}
+#work{scroll-margin-top:12px}#listTop{scroll-margin-top:130px}
+#ocrDlg>#ocrRows{flex:0 1 auto;min-height:0;overflow:auto;margin:8px 0}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);padding:10px}.back{display:inline-block}}
 </style>
 </head>
 <body>
@@ -69,13 +75,13 @@ dialog textarea{height:300px;margin:8px 0}
     <input id="photo" type="file" accept="image/*" hidden>
     <p class="note">화면을 캡처했다면 Ctrl+V로 바로 붙여넣을 수 있습니다. 사진은 이 기기 안에서만 읽습니다.</p>
     <p class="note warn" id="addErr" role="alert"></p>
-    <div id="list"></div>
+    <div id="listTop"></div><div id="list"></div>
     <div class="row"><button id="allBtn">전체 문구 복사</button><button id="clearBtn">목록 비우기</button></div>
     <p class="note">환자 목록은 저장되지 않으며, 창을 닫으면 사라집니다.</p>
   </section>
   <section id="work"></section>
 </main>
-<p id="toast" role="status" class="note" style="text-align:center"></p>
+<p id="toast" role="status"></p>
 
 <dialog id="dlg">
   <h2 id="dTitle"></h2><p class="note" id="dHelp"></p>
@@ -88,8 +94,8 @@ dialog textarea{height:300px;margin:8px 0}
   <h2>사진에서 불러오기</h2>
   <p class="note" id="ocrMsg" role="status"></p>
   <div id="ocrRows"></div>
-  <p class="warn" id="ocrErr" role="alert"></p>
-  <div class="row"><button id="ocrOk" class="primary">확인한 환자 추가</button><button id="ocrCancel">취소</button></div>
+  <p class="warn" id="ocrErr" role="alert" style="margin:4px 0 8px"></p>
+  <div class="row"><button id="ocrOk" class="primary">확인한 환자 추가</button><button id="ocrSkip" hidden></button><button id="ocrCancel">취소</button></div>
 </dialog>
 
 <script src="ocr/engine.js"></script>
@@ -149,6 +155,10 @@ try{catalog=parseCatalog(store.get("catalog")||DEFAULT_CATALOG)}catch{catalog=pa
 let mode=["full","mask","none"].includes(store.get("nameMode"))?store.get("nameMode"):"full";
 let patients=[],current=null,seq=0;
 
+const narrow=()=>matchMedia("(max-width:760px)").matches;
+let toastTimer;
+new MutationObserver(()=>{clearTimeout(toastTimer);if($("toast").textContent)toastTimer=setTimeout(()=>$("toast").textContent="",7000)}).observe($("toast"),{childList:true});
+
 const allItems=()=>catalog.flatMap(g=>g.items);
 const chosen=p=>allItems().filter(i=>p.picks.has(i.name));
 const missing=p=>chosen(p).filter(i=>i.sizes.length&&!i.sizes.includes(p.picks.get(i.name))).map(i=>i.name);
@@ -177,7 +187,7 @@ function renderList(){
       const n=parts(p).length;
       const st=!n?"준비물 없음":missing(p).length?"사이즈 선택 필요":p.copied===message(p)?"복사함":`${n}개 선택`;
       box.append(el("div",{className:"pt"},
-        el("button",{className:"go","aria-pressed":p===current,onclick(){current=p;render()}},`${p.order} · ${p.name}`,el("small",{textContent:st})),
+        el("button",{className:"go","aria-pressed":p===current,onclick(){current=p;render();if(narrow())$("work").scrollIntoView()}},`${p.order} · ${p.name}`,el("small",{textContent:st})),
         el("button",{textContent:"삭제","aria-label":`${p.order} ${p.name} 삭제`,onclick(){if(parts(p).length&&!confirm("선택한 준비물도 함께 삭제됩니다. 삭제할까요?"))return;patients=patients.filter(x=>x!==p);if(current===p)current=patients[0]||null;render()}})));
     }
   }
@@ -197,7 +207,7 @@ function renderWork(){
   const w=$("work");w.replaceChildren();
   if(!current){w.append(el("h2",{textContent:"환자를 추가해 주세요"}),el("p",{className:"note",textContent:"수술방, 순서, 환자를 입력하면 준비물을 고를 수 있습니다."}));return}
   const p=current;
-  w.append(el("h2",{textContent:`${roomLabel(p.room)} · ${p.order} · ${p.name}`}));
+  w.append(el("button",{className:"back",textContent:"← 수술 목록",onclick(){$("listTop").scrollIntoView()}}),el("h2",{textContent:`${roomLabel(p.room)} · ${p.order} · ${p.name}`}));
   catalog.forEach((g,gi)=>{
     const row=el("div",{className:"row"}),sizes=[];
     g.items.forEach((it,ii)=>{
@@ -257,7 +267,7 @@ function crop(img,bs){
 async function openPhoto(file){
   if(!file||$("dlg").open)return;
   if(ocrBusy){$("toast").textContent="앞 사진을 아직 읽는 중입니다. 잠시 뒤 다시 시도해 주세요.";return}
-  const run=++ocrRun;ocrBusy=true;ocrRows=[];$("ocrRows").replaceChildren();$("ocrErr").textContent="";$("ocrOk").disabled=true;
+  const run=++ocrRun;ocrBusy=true;ocrRows=[];$("ocrRows").replaceChildren();$("ocrErr").textContent="";$("ocrOk").disabled=true;$("ocrSkip").hidden=true;
   if(!$("ocrDlg").open)$("ocrDlg").showModal();
   try{
     if(!self.LocalOCR||!self.Schedule)throw Error("OCR 파일을 찾을 수 없습니다. index.html과 ocr 폴더가 함께 있는지 확인해 주세요.");
@@ -283,15 +293,36 @@ async function openPhoto(file){
 $("photoBtn").onclick=()=>$("photo").click();
 $("photo").onchange=e=>{const f=e.target.files[0];e.target.value="";openPhoto(f)};
 addEventListener("paste",e=>{const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith("image/"));if(f){e.preventDefault();openPhoto(f)}});
+const blanks=r=>Object.values(r.inp).filter(i=>!i.value.trim());
+function showBlanks(){
+  const sel=ocrRows.filter(r=>r.on.checked),bad=sel.filter(r=>blanks(r).length);
+  for(const r of ocrRows)for(const i of Object.values(r.inp))i.classList.toggle("bad",r.on.checked&&!i.value.trim());
+  $("ocrErr").textContent=bad.length?`아직 추가하지 않았습니다. 빈칸이 있는 줄이 ${bad.length}개 있습니다. 빨간 칸을 채워 주세요.`:"";
+  $("ocrSkip").hidden=!bad.length||bad.length===sel.length;
+  $("ocrSkip").textContent=`빈칸 있는 ${bad.length}줄 빼고 추가`;
+  return bad;
+}
+function addRows(rows){
+  let added=0,first=null;
+  for(const row of rows){
+    const[r,n,o]=["room","name","order"].map(k=>row.inp[k].value.trim());
+    if(patients.some(p=>p.room===r&&p.name===n&&p.order===o))continue;
+    const p=addPatient(r,n,o);first??=p;added++;
+  }
+  const left=ocrRows.length-rows.length;
+  if(first)current=first;
+  $("ocrDlg").close();render();$("listTop").scrollIntoView();
+  $("toast").textContent=`${added}명을 추가했습니다.`+(rows.length>added?` 이미 있는 ${rows.length-added}줄은 건너뛰었습니다.`:"")+(left?` ${left}줄은 뺐으니 직접 추가해 주세요.`:"")+" 환자를 눌러 준비물을 고르세요.";
+}
 $("ocrOk").onclick=()=>{
-  const rows=ocrRows.filter(r=>r.on.checked).map(r=>["room","name","order"].map(k=>r.inp[k].value.trim()));
+  const rows=ocrRows.filter(r=>r.on.checked);
   if(!rows.length){$("ocrErr").textContent="추가할 줄을 선택해 주세요.";return}
-  if(rows.some(r=>r.some(v=>!v))){$("ocrErr").textContent="빈칸을 채우거나, 필요 없는 줄은 선택을 해제해 주세요.";return}
-  let added=0;
-  for(const[r,n,o]of rows){if(patients.some(p=>p.room===r&&p.name===n&&p.order===o))continue;const p=addPatient(r,n,o);current=current||p;added++}
-  $("ocrDlg").close();render();
-  $("toast").textContent=`${added}명을 추가했습니다.`+(rows.length>added?` 같은 방·순서·환자 ${rows.length-added}줄은 중복이라 건너뛰었습니다.`:"");
+  const bad=showBlanks();
+  if(bad.length){const i=blanks(bad[0])[0];i.focus({preventScroll:true});i.scrollIntoView({block:"center"});return}
+  addRows(rows);
 };
+$("ocrSkip").onclick=()=>addRows(ocrRows.filter(r=>r.on.checked&&!blanks(r).length));
+$("ocrRows").oninput=()=>{if($("ocrErr").textContent)showBlanks()};
 $("ocrCancel").onclick=()=>$("ocrDlg").close();
 $("ocrDlg").onclose=()=>{ocrRun++;ocrRows=[];$("ocrRows").replaceChildren()};
 addEventListener("beforeunload",e=>{if(patients.length)e.preventDefault()});
