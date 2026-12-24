@@ -49,6 +49,10 @@ dialog textarea{height:300px;margin:8px 0}
 #ocrDlg[open]{display:flex}#ocrDlg>*{flex:none}
 .rd .c-anes{grid-column:2}.rd .c-op{grid-column:2/-1}
 .fold{display:none}
+#photoBtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:64px;font-size:19px;box-shadow:0 3px 10px #0b6b6055}
+#photoBtn:hover{background:#09584f}
+.or{display:flex;align-items:center;gap:10px;margin:14px 0 10px;color:var(--sub);font-size:14px}
+.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}
 .rd{display:grid;grid-template-columns:28px 1fr 1fr 1.4fr;gap:8px;align-items:end;padding:10px 0;border-top:1px solid var(--line)}
 .rd input[type=checkbox]{width:22px;min-height:22px;margin-bottom:10px}
 .rd canvas{display:block;max-width:100%;height:30px;object-fit:contain;object-position:left;margin-bottom:4px;border-radius:4px}
@@ -78,6 +82,9 @@ dialog textarea{height:300px;margin:8px 0}
     <h2 class="wide-only">수술 목록</h2>
     <button id="inFold" class="fold" aria-expanded="true" aria-controls="inBox">환자 입력 · 사진 불러오기</button>
     <div id="inBox">
+    <button id="photoBtn" class="primary"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>사진에서 불러오기</button>
+    <p class="note" id="photoHint">화면을 캡처했다면 Ctrl+V로 바로 붙여넣을 수 있습니다. 사진은 이 기기 안에서만 읽습니다.</p>
+    <p class="or">또는 직접 입력</p>
     <div class="add">
       <input id="room" aria-label="수술방" placeholder="수술방 (예: 1)">
       <input id="order" aria-label="수술 순서" placeholder="순서 (예: TF1)">
@@ -88,12 +95,10 @@ dialog textarea{height:300px;margin:8px 0}
         <select id="an" class="wide" aria-label="마취 방법"></select>
         <input id="op" class="wide" aria-label="수술명" placeholder="수술명">
       </div></details>
-      <button id="addBtn" class="primary">추가</button>
-      <button id="photoBtn" class="wide">사진에서 불러오기</button>
+      <button id="addBtn">추가</button>
       <button id="bulkBtn">여러 명 붙여넣기</button>
     </div>
     <input id="photo" type="file" accept="image/*" hidden>
-    <p class="note">화면을 캡처했다면 Ctrl+V로 바로 붙여넣을 수 있습니다. 사진은 이 기기 안에서만 읽습니다.</p>
     <p class="note warn" id="addErr" role="alert"></p>
     </div>
     <div id="listTop"></div>

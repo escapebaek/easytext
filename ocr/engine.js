@@ -1,7 +1,7 @@
 // 브라우저 안에서만 도는 OCR. PaddleOCR 모델(글자 위치 찾기 + 한국어 인식)을 onnxruntime-web으로 실행합니다.
 "use strict";
 (function(){
-const DET_SIDE=1600,MAX_SIDE=3200,REC_H=48;
+const DET_SIDE=1600,MAX_SIDE=4096,REC_H=48;
 let ready;
 const tick=()=>new Promise(r=>setTimeout(r));
 
@@ -77,13 +77,16 @@ async function recognize(e,src,b){
   const d=g.getImageData(0,0,W,REC_H).data,n=W*REC_H,t=new Float32Array(3*n);
   for(let i=0;i<n;i++)for(let ch=0;ch<3;ch++)t[ch*n+i]=d[i*4+2-ch]/127.5-1;
   const out=(await e.rec.run({[e.rec.inputNames[0]]:new e.ort.Tensor("float32",t,[1,3,REC_H,W])}))[e.rec.outputNames[0]];
-  const[,T,C]=out.dims,p=out.data;let text="",last=0,sum=0,cnt=0,low=1;
+  const[,T,C]=out.dims,p=out.data;let last=0;const chars=[];
   for(let i=0;i<T;i++){
     let k=0,v=-1;for(let j=0;j<C;j++)if(p[i*C+j]>v){v=p[i*C+j];k=j}
-    if(k&&k!==last){text+=e.dict[k]||" ";sum+=v;cnt++;low=Math.min(low,v)}
+    if(k&&k!==last)chars.push({c:e.dict[k]||" ",p:v,x:Math.min(1,(i+.5)/T*W/w)})
     last=k;
   }
-  return{text:text.trim(),score:cnt?sum/cnt:0,low:cnt?low:0};
+  while(chars.length&&!chars[0].c.trim())chars.shift();
+  while(chars.length&&!chars.at(-1).c.trim())chars.pop();
+  // chars: 글자마다의 확신도(p)와 칸 안에서의 위치(x, 0~1). 붙어 읽힌 칸을 나눌 때 씁니다.
+  return{text:chars.map(c=>c.c).join(""),chars,low:chars.length?Math.min(...chars.map(c=>c.p)):0};
 }
 async function read(file,onProgress=()=>{}){
   onProgress("OCR을 준비하는 중입니다…");await tick();
