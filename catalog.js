@@ -43,46 +43,55 @@ LMA | 3, 4, 5
 [Lines]
 IV line | 18G, 20G, 22G
 A-line
-C-line | 3 lumen, 2 lumen, MAC catheter, PICC
+C-line | 3 lumen, 2 lumen, MAC catheter, PICC, Perm cath 사용, PICC 사용
 Swan-Ganz catheter
 
 [Monitor]
 EEG > BIS, PSI
-TOF | Twitch view, Basic
+TOF > Twitch view, Basic TOF
 Cerebral oximetry > INVOS, O3
 TEE
 ANi
+Acumen
 
 [Drugs]
 Norepinephrine
 Phenylephrine
 Vasopressin
 Epinephrine
-ephedrine
-norepinephrine
-sugammadex
+Nitroglycerin
+Nicardipine
+Esmolol
+Labetalol
+Sodium Nitroprusside
 
 [Fluids]
-Normal saline
 Plasma solution
 Hartmann solution
+Normal saline
+Half saline
 
 [Transfusion]
 Level-1
 FMS
 HOT-line
+Cell saver
+ANH
+RBC prep.
+FFP prep.
+Platelet prep.
 
 [Blocks]
 Ultrasound
-Nerve block needle
-Spinal needle
-Epidural set
-ropivacaine
-lidocaine
+Nerve block needle > Stimuplex 50mm, Stimuplex 80mm, Echoplex 50mm, Echoplex 80mm, Contiplex
+Spinal needle | Quinke, Sprotte
+Combined Spinal Epidural set
+Ropivacaine | 0.75% 30ml, 0.75% 20ml, 0.5% 30ml, 0.5% 20ml, 0.5% 10ml, 0.375% 30ml, 0.375% 20ml, 0.375%, 10ml, 0.25% 40ml, 0.25% 30ml, 0.25% 20ml, 0.25% 10ml
+Bupivacaine | 0.5% 30ml, 0.5% 20ml, 0.375% 40ml, 0.375% 30ml, 0.375% 20ml, 0.25% 40ml, 0.25% 30ml. 0.25% 20ml, 0.25% 10ml
 
 [Others]
 Zoll pad
 Air warmer
 Fluid warmer
-PCA
+PCA > IV PCA, BPB PCA, ACB PCA
 `;
