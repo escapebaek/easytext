@@ -4,11 +4,13 @@
 //   IV line | 18G, 20G  -> 문구에 "IV line 18G"
 //   EEG > BIS, PSI      -> 문구에 "BIS"
 self.SHARED_CATALOG=`
-[Induction agents]
+[Induction or Sedation agents]
 Propofol
+Propofol continuous infusion
 Midazolam
 Remimazolam
 Etomidate
+Thiopental
 Ketamine
 
 [Analgesia]
@@ -18,14 +20,17 @@ Sufentanil
 Alfentanil
 
 [NMBA]
-Rocuronium
+Rocuronium | 1@, 2@
+Rocuronium continuous infusion
 Cisatracurium
 Succinylcholine
 
 [Intubation]
-Video laryngoscope
+Video laryngoscope > McGrath, C-MAC, KoMAC
 Fiberoptic bronchoscope
 Stylet
+X blade
+Light wand
 
 [E tube]
 E tube plain | 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0
@@ -38,18 +43,21 @@ LMA | 3, 4, 5
 [Lines]
 IV line | 18G, 20G, 22G
 A-line
-C-line
+C-line | 3 lumen, 2 lumen, MAC catheter, PICC
+Swan-Ganz catheter
 
 [Monitor]
 EEG > BIS, PSI
 TOF | Twitch view, Basic
 Cerebral oximetry > INVOS, O3
+TEE
 ANi
 
 [Drugs]
-sevoflurane
-desflurane
-phenylephrine
+Norepinephrine
+Phenylephrine
+Vasopressin
+Epinephrine
 ephedrine
 norepinephrine
 sugammadex
@@ -73,6 +81,7 @@ ropivacaine
 lidocaine
 
 [Others]
+Zoll pad
 Air warmer
 Fluid warmer
 PCA
